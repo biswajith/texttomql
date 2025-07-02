@@ -238,25 +238,25 @@ graph LR
 
 ```mermaid
 flowchart TD
-    A[Raw Query String] --> B{Parse Collection}
-    B --> C[Extract Operations]
-    C --> D{Operation Type?}
+    A["Raw Query String"] --> B{"Parse Collection"}
+    B --> C["Extract Operations"]
+    C --> D{"Operation Type?"}
     
-    D -->|find()| E[Process Find Query]
-    D -->|aggregate()| F[Process Aggregation]
-    D -->|count()| G[Process Count]
+    D -->|"find()"| E["Process Find Query"]
+    D -->|"aggregate()"| F["Process Aggregation"]
+    D -->|"count()"| G["Process Count"]
     
-    E --> H[Apply Sort Logic]
-    H --> I[Apply Limit Logic]
-    I --> J[Execute MongoDB Cursor]
-    J --> K[Format JSON Results]
+    E --> H["Apply Sort Logic"]
+    H --> I["Apply Limit Logic"]
+    I --> J["Execute MongoDB Cursor"]
+    J --> K["Format JSON Results"]
     
-    F --> L[Aggregation Pipeline]
-    G --> M[Count Documents]
+    F --> L["Aggregation Pipeline"]
+    G --> M["Count Documents"]
     
     L --> K
     M --> K
-    K --> N[Return to Agent]
+    K --> N["Return to Agent"]
 ```
 
 ## Performance Metrics
