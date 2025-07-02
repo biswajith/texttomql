@@ -9,26 +9,26 @@ This document provides a detailed analysis of how the Text-to-MQL AI Agent proce
 ```mermaid
 graph TB
     subgraph "User Interface"
-        A[User Input: "Show me the last 5 bank failures"]
+        A["User Input: Show me the last 5 bank failures"]
     end
     
     subgraph "AI Agent Core"
-        B[LangGraph ReAct Agent]
-        C[GPT-4o-mini LLM]
-        D[Tool Selection Logic]
+        B["LangGraph ReAct Agent"]
+        C["GPT-4o-mini LLM"]
+        D["Tool Selection Logic"]
     end
     
-    subgraph "MongoDB Toolkit (Hybrid)"
-        E[mongodb_list_collections]
-        F[mongodb_schema]
-        G[mongodb_query_checker]
-        H[custom mongodb_query]
+    subgraph "MongoDB Toolkit Hybrid"
+        E["mongodb_list_collections"]
+        F["mongodb_schema"]
+        G["mongodb_query_checker"]
+        H["custom mongodb_query"]
     end
     
     subgraph "Data Layer"
-        I[MongoDB Atlas]
-        J[Redis Cache]
-        K[Conversation Memory]
+        I["MongoDB Atlas"]
+        J["Redis Cache"]
+        K["Conversation Memory"]
     end
     
     A --> B
