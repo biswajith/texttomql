@@ -1,7 +1,6 @@
 """Tools and utilities for text-to-MQL system."""
 
-from .demo_data_generator import DemoDataGenerator
+# Demo tools have been moved to /demo/tools/
+# This package now contains only core system tools
 
-__all__ = [
-    'DemoDataGenerator'
-] 
+__all__ = [] 

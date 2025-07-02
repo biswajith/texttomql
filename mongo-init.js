@@ -1,17 +1,3 @@
-// MongoDB initialization script for Docker deployment
-db = db.getSiblingDB('nltomql');
-
-// Create application user
-db.createUser({
-  user: 'textmql_user',
-  pwd: 'user_password',
-  roles: [
-    {
-      role: 'readWrite',
-      db: 'nltomql'
-    }
-  ]
-});
 
 // Create indexes for bank_failures collection
 db.bank_failures.createIndex({ "state": 1 });

@@ -43,6 +43,28 @@ graph TD
 - **🛡️ Safe Query Execution**: Built-in validation and safety limits
 - **🎯 Production Ready**: Enterprise logging, monitoring, and deployment capabilities
 
+## 📁 Project Structure
+
+```
+texttomql/
+├── demo/                   # 🎯 Demo and examples
+│   ├── demo.py            # Main demo entry point
+│   ├── setup_data.py      # Data setup and management
+│   ├── test_queries.py    # Query testing and examples
+│   ├── download-data.csv  # FDIC bank failures dataset
+│   └── tools/             # Demo-specific tools
+│       ├── demo_data_generator.py
+│       └── bank_failures_importer.py
+├── src/                   # 🚀 Core system
+│   ├── agents/           # AI agents
+│   ├── core/             # Core utilities
+│   ├── database/         # Database tools
+│   └── tools/            # System tools
+├── docs/                 # 📚 Documentation
+├── tests/                # 🧪 Test suite
+└── main.py              # Production entry point
+```
+
 ## 🏗️ System Architecture
 
 ```mermaid
@@ -97,11 +119,35 @@ pip install -r requirements.txt
 cp .env.example .env
 # Edit .env with your credentials
 
-# Import demo data (optional)
-python demo.py
+# Import demo data
+cd demo
+python setup_data.py setup
 
 # Run the system
 python main.py --mode interactive
+```
+
+### 🔄 Demo Usage
+
+The demo files are organized in the `/demo` folder:
+
+```bash
+# Navigate to demo folder
+cd demo
+
+# Data management
+python setup_data.py setup # Import demo data
+python setup_data.py status # Check data status
+python setup_data.py clear # Clear all data
+
+# Query testing
+python test_queries.py all         # Run all tests
+python test_queries.py interactive # Interactive mode
+python test_queries.py basic       # Basic tests
+python test_queries.py advanced    # Advanced tests
+
+# Guided demo experience
+python demo.py                     # Full demo menu
 ```
 
 ### Basic Usage
@@ -163,10 +209,12 @@ The system handles various natural language queries:
 
 ```bash
 # Run comprehensive test suite
-python test_mock_scenarios.py
-
-# Test specific components
 python -m pytest tests/
+
+# Test demo functionality
+cd demo
+python test_queries.py all
+python test_queries.py interactive
 ```
 
 ## 🏢 Production Deployment

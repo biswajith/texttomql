@@ -11,10 +11,10 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 # Add src to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from src.core.config import config
-from src.tools.demo_data_generator import DemoDataGenerator
+from tools.demo_data_generator import DemoDataGenerator
 from src.core.logger import get_logger
 from src.core.exceptions import ConfigurationError, DatabaseConnectionError
 

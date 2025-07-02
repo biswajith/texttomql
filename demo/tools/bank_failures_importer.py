@@ -8,23 +8,29 @@ from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
-from ..core.logger import get_logger, log_performance
-from ..core.exceptions import DataImportError, DatabaseConnectionError, handle_exceptions
+import sys
+import os
+
+# Add src to path for imports
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+
+from src.core.logger import get_logger, log_performance
+from src.core.exceptions import DataImportError, DatabaseConnectionError, handle_exceptions
 
 logger = get_logger(__name__)
 
 
-class DemoDataGenerator:
+class BankFailuresImporter:
     """Imports FDIC bank failures data from CSV into MongoDB."""
     
     def __init__(self, database: Optional[Database] = None):
         """Initialize with database connection."""
         self.db = database
-        logger.info(f"Initialized DemoDataGenerator with database: {database.name if database is not None else 'None'}")
+        logger.info(f"Initialized BankFailuresImporter with database: {database.name if database else 'None'}")
         
     @handle_exceptions
     @log_performance("Load bank failures from CSV")
-    def load_bank_failures_from_csv(self, csv_file_path: str = "download-data.csv") -> List[Dict[str, Any]]:
+    def load_bank_failures_from_csv(self, csv_file_path: str = None) -> List[Dict[str, Any]]:
         """Load bank failures data from CSV file.
         
         Args:
@@ -33,6 +39,10 @@ class DemoDataGenerator:
         Returns:
             List of bank failure documents
         """
+        
+        # Default to the CSV file in the demo directory
+        if csv_file_path is None:
+            csv_file_path = os.path.join(os.path.dirname(__file__), '..', 'download-data.csv')
         
         if not os.path.exists(csv_file_path):
             logger.error(f"CSV file not found: {csv_file_path}")
@@ -108,7 +118,7 @@ class DemoDataGenerator:
             raise DataImportError(f"Error reading CSV file: {e}")
         
         if bank_failures:
-            if self.db is not None:
+            if self.db:
                 try:
                     # Clear existing data and insert new
                     self.db.bank_failures.delete_many({})
@@ -158,21 +168,9 @@ class DemoDataGenerator:
         return regions.get(state, 'Unknown')
 
     @handle_exceptions
-    def generate_all_demo_data(self) -> None:
-        """Generate demo data by importing bank failures from CSV."""
-        logger.info("🚀 Importing bank failures data...")
-        
-        try:
-            self.load_bank_failures_from_csv()
-            logger.info("✅ Demo data import complete!")
-        except Exception as e:
-            logger.error(f"Demo data import failed: {e}")
-            raise
-
-    @handle_exceptions
     def get_collections_summary(self) -> Dict[str, Any]:
         """Get summary of all collections in the database."""
-        if self.db is None:
+        if not self.db:
             logger.error("No database connection available for summary")
             raise DataImportError("No database connection available")
             
@@ -212,7 +210,7 @@ class DemoDataGenerator:
 
     @handle_exceptions
     @log_performance("Analyze CSV data")
-    def analyze_csv_data(self, csv_file_path: str = "download-data.csv") -> Dict[str, Any]:
+    def analyze_csv_data(self, csv_file_path: str = None) -> Dict[str, Any]:
         """Analyze the CSV data without importing to MongoDB.
         
         Args:
@@ -221,6 +219,10 @@ class DemoDataGenerator:
         Returns:
             Dictionary containing analysis results
         """
+        # Default to the CSV file in the demo directory
+        if csv_file_path is None:
+            csv_file_path = os.path.join(os.path.dirname(__file__), '..', 'download-data.csv')
+            
         # Save current DB connection and temporarily set to None to avoid MongoDB operations
         original_db = self.db
         self.db = None
@@ -285,10 +287,10 @@ class DemoDataGenerator:
 def test_csv_only():
     """Test CSV loading without MongoDB."""
     print("🧪 Testing CSV loading only...")
-    generator = DemoDataGenerator()  # No database connection
+    importer = BankFailuresImporter()  # No database connection
     
     try:
-        analysis = generator.analyze_csv_data()
+        analysis = importer.analyze_csv_data()
         
         if "error" not in analysis:
             print(f"\n📊 CSV Analysis Results:")
@@ -332,13 +334,13 @@ def main():
         client = MongoClient(config.MONGODB_URI)
         db = client[config.DATABASE_NAME]
         
-        generator = DemoDataGenerator(db)
+        importer = BankFailuresImporter(db)
         
         print("📈 Loading FDIC bank failures data...")
-        generator.load_bank_failures_from_csv()
+        importer.load_bank_failures_from_csv()
         
         # Print summary
-        summary = generator.get_collections_summary()
+        summary = importer.get_collections_summary()
         print(f"\n📋 Database Summary:")
         print(f"Database: {summary['database_name']}")
         print(f"Collections: {summary['total_collections']}")
@@ -353,7 +355,7 @@ def main():
                 print(f"  - {col_name}: Error - {info['error']}")
         
         # Show data analysis
-        analysis = generator.analyze_csv_data()
+        analysis = importer.analyze_csv_data()
         if "error" not in analysis:
             print(f"\n📊 Data Analysis:")
             print(f"  Year range: {analysis['year_range']['earliest']} - {analysis['year_range']['latest']}")
@@ -368,8 +370,8 @@ def main():
         return test_csv_only()
     
     print(f"\n📋 Usage:")
-    print(f"  python demo_data_generator.py              # Import bank failures to MongoDB")
-    print(f"  python demo_data_generator.py --test-csv   # Test CSV reading only")
+    print(f"  python bank_failures_importer.py              # Import bank failures to MongoDB")
+    print(f"  python bank_failures_importer.py --test-csv   # Test CSV reading only")
 
 
 if __name__ == "__main__":
