@@ -15,11 +15,11 @@ from pathlib import Path
 src_path = Path(__file__).parent / "src"
 sys.path.insert(0, str(src_path))
 
-from src.logger import get_logger, TextToMQLLogger
-from src.config import Config
-from src.exceptions import TextToMQLError, ConfigurationError, DatabaseConnectionError
-from src.text_to_mql_agent import TextToMQLAgent
-from src.demo_data_generator import DemoDataGenerator
+from src.core.logger import get_logger, TextToMQLLogger
+from src.core.config import Config
+from src.core.exceptions import TextToMQLError, ConfigurationError, DatabaseConnectionError
+from src.agents.text_to_mql_agent import TextToMQLAgent
+from src.tools.demo_data_generator import DemoDataGenerator
 from pymongo import MongoClient
 from pymongo.errors import ServerSelectionTimeoutError, ConnectionFailure
 

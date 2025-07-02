@@ -7,9 +7,9 @@ from datetime import datetime, timedelta
 import pymongo
 from pymongo import MongoClient
 
-from .config import config
-from .logger import get_logger, log_performance
-from .exceptions import SchemaDiscoveryError, DatabaseConnectionError, handle_exceptions
+from ..core.config import config
+from ..core.logger import get_logger, log_performance
+from ..core.exceptions import SchemaDiscoveryError, DatabaseConnectionError, handle_exceptions
 
 logger = get_logger(__name__)
 

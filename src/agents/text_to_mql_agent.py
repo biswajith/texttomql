@@ -9,7 +9,7 @@ from pymongo import MongoClient
 from pymongo.database import Database
 
 # Import both enhanced tools and potential official components  
-from .mongodb_tools import EnhancedMongoDBTools, MongoDBTools
+from ..database.mongodb_tools import EnhancedMongoDBTools, MongoDBTools
 
 # Try to import MongoDB's official checkpointing for conversation memory
 try:
@@ -29,10 +29,10 @@ except ImportError:
     LANGGRAPH_AVAILABLE = False
     print("Note: langgraph not available. Using standard LangChain agents.")
 
-from .config import config
-from .schema_discovery import SchemaDiscoverer
-from .logger import get_logger, log_performance
-from .exceptions import TextToMQLError, AgentInitializationError, QueryGenerationError, handle_exceptions
+from ..core.config import config
+from ..database.schema_discovery import SchemaDiscoverer
+from ..core.logger import get_logger, log_performance
+from ..core.exceptions import TextToMQLError, AgentInitializationError, QueryGenerationError, handle_exceptions
 
 logger = get_logger(__name__)
 

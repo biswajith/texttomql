@@ -9,11 +9,11 @@ from pymongo.errors import PyMongoError
 # Add src to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 
-from src.config import config
-from src.text_to_mql_agent import TextToMQLAgent
-from src.demo_data_generator import DemoDataGenerator
-from src.logger import get_logger
-from src.exceptions import TextToMQLError, ConfigurationError, DatabaseConnectionError
+from src.core.config import config
+from src.agents.text_to_mql_agent import TextToMQLAgent
+from src.tools.demo_data_generator import DemoDataGenerator
+from src.core.logger import get_logger
+from src.core.exceptions import TextToMQLError, ConfigurationError, DatabaseConnectionError
 
 logger = get_logger(__name__)
 

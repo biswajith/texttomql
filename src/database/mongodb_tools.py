@@ -19,9 +19,9 @@ except ImportError:
     print("Warning: langchain-mongodb not available. Using custom implementation.")
 
 from .schema_discovery import SchemaDiscoverer
-from .config import config
-from .logger import get_logger, log_performance
-from .exceptions import ToolCreationError, QueryExecutionError, handle_exceptions
+from ..core.config import config
+from ..core.logger import get_logger, log_performance
+from ..core.exceptions import ToolCreationError, QueryExecutionError, handle_exceptions
 
 logger = get_logger(__name__)
 
