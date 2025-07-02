@@ -55,7 +55,7 @@ class SchemaDiscoverer:
         schema = self._discover_schema(db_name, collection_name, sample_size)
         
         # Cache the result
-        cache_ttl = config.get('REDIS_CACHE_TTL', 3600)
+        cache_ttl = getattr(config, 'REDIS_CACHE_TTL', 3600)
         self.cache.set(cache_key, schema, ttl=cache_ttl)
         
         return schema

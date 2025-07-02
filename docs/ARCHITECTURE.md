@@ -70,7 +70,8 @@ graph TD
     G --> G2[📊 PRODUCTION_STATUS.md]
     G --> G3[📝 IMPLEMENTATION_SUMMARY.md]
     G --> G4[📊 DATA_IMPORT.md]
-    G --> G5[🏗️ ARCHITECTURE.md]
+    G --> G5[��️ ARCHITECTURE.md]
+    G --> G6[🔄 DATA_FLOW_ANALYSIS.md]
     
     style A fill:#e1f5fe
     style B fill:#f3e5f5
@@ -220,4 +221,17 @@ The system implements comprehensive error handling:
 - **API Errors**: Fallback responses and rate limit handling
 - **Cache Errors**: Direct database access fallback
 
-This architecture document provides the foundation for understanding how all components work together to deliver a robust, high-performance text-to-MQL system that follows MongoDB's official patterns while providing enterprise-grade reliability and performance. 
+This architecture document provides the foundation for understanding how all components work together to deliver a robust, high-performance text-to-MQL system that follows MongoDB's official patterns while providing enterprise-grade reliability and performance.
+
+## 📊 Detailed Query Execution Analysis
+
+For a comprehensive step-by-step analysis of how a specific query flows through the system, including detailed sequence diagrams and performance metrics, see the **[Data Flow Analysis](DATA_FLOW_ANALYSIS.md)** document. 
+
+This document provides:
+- **Real-world example**: Complete trace of "Show me the last 5 bank failures"
+- **Detailed sequence diagrams**: Visual representation of every step
+- **Performance metrics**: Actual timing and success rates
+- **Tool interaction analysis**: How the hybrid architecture works in practice
+- **Error handling flows**: Fallback mechanisms and recovery strategies
+
+The data flow analysis demonstrates the practical implementation of the architectural patterns described in this document. 

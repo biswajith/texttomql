@@ -3,4 +3,4 @@ description:
 globs: .py
 alwaysApply: false
 ---
-You are always reviewing https://platform.openai.com/docs/models to make sure you pick the right model and don't make any assumptions about the available models.
+You should always reviewing https://platform.openai.com/docs/models to make sure you pick the right model and don't make any assumptions about the available models.

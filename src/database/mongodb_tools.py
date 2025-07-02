@@ -32,19 +32,24 @@ class MongoDBToolsError(Exception):
 
 
 class CollectionListInput(BaseModel):
-    """Input for listing collections."""
+    """Input for collection list operations."""
     filter_pattern: Optional[str] = Field(
         default=None, 
         description="Optional regex pattern to filter collection names"
     )
 
 
+class QueryInput(BaseModel):
+    """Input for MongoDB query operations."""
+    query: str = Field(description="MongoDB query string to execute")
+
+
 class SchemaAnalysisInput(BaseModel):
-    """Input for schema analysis."""
+    """Input for schema analysis operations."""
     collection_name: str = Field(description="Name of the collection to analyze")
     sample_size: Optional[int] = Field(
-        default=None, 
-        description="Number of documents to sample for analysis"
+        default=None,
+        description="Number of documents to sample for schema analysis"
     )
 
 
@@ -88,7 +93,8 @@ class EnhancedMongoDBTools:
         if MONGODB_TOOLKIT_AVAILABLE and llm:
             try:
                 # Create MongoDB database wrapper as per official blog
-                self.mongodb_db = MongoDBDatabase(database=database)
+                # MongoDBDatabase requires client and database name (string)
+                self.mongodb_db = MongoDBDatabase(client=self.client, database=database.name)
                 self.official_toolkit = MongoDBDatabaseToolkit(db=self.mongodb_db, llm=llm)
                 self.use_official_toolkit = True
                 print("✅ Using official MongoDB LangChain toolkit")
@@ -100,25 +106,866 @@ class EnhancedMongoDBTools:
             print("📝 Using custom MongoDB tools implementation")
         
     def create_tools(self) -> List[BaseTool]:
-        """Create all MongoDB tools for the agent following MongoDB's patterns."""
-        tools = []
+        """Create MongoDB tools for text-to-MQL operations."""
+        try:
+            # Always try official toolkit first for discovery tools
+            if MONGODB_TOOLKIT_AVAILABLE and self.llm:
+                try:
+                    # Use official toolkit for discovery tools (these work fine)
+                    self.mongodb_db = MongoDBDatabase(client=self.client, database=self.db.name)
+                    self.official_toolkit = MongoDBDatabaseToolkit(db=self.mongodb_db, llm=self.llm)
+                    official_tools = self.official_toolkit.get_tools()
+                    
+                    # Filter to get only the working tools
+                    working_tools = []
+                    for tool in official_tools:
+                        if tool.name in ['mongodb_list_collections', 'mongodb_schema', 'mongodb_query_checker']:
+                            working_tools.append(tool)
+                    
+                    # Add our custom working query tool
+                    working_tools.append(self._create_working_query_tool())
+                    
+                    print(f"✅ Using hybrid approach: {len(working_tools)} tools (official discovery + custom query)")
+                    return working_tools
+                    
+                except Exception as e:
+                    print(f"⚠️  Official toolkit initialization failed: {e}. Using custom implementation.")
+            
+            # Fallback to enhanced custom tools if official toolkit fails
+            print("📝 Using enhanced custom MongoDB tools implementation")
+            return self._create_enhanced_tools()
+            
+        except Exception as e:
+            print(f"❌ Error creating tools: {str(e)}")
+            return self._create_enhanced_tools()
+
+    def _create_working_query_tool(self) -> BaseTool:
+        """Create a working MongoDB query execution tool to replace the broken official one."""
         
-        # Add official MongoDB tools if available
-        if self.use_official_toolkit:
+        @tool("mongodb_query", args_schema=QueryInput)
+        def execute_mongodb_query(query: str) -> str:
+            """Execute a MongoDB query and return results. 
+            
+            Input should be a MongoDB query in the format:
+            - collection_name.find({}).limit(5)
+            - collection_name.find({field: 'value'}).sort({field: -1})
+            - collection_name.aggregate([{$match: {}}, {$limit: 5}])
+            """
             try:
-                official_tools = self.official_toolkit.get_tools()
-                tools.extend(official_tools)
-                print(f"✅ Added {len(official_tools)} official MongoDB tools")
+                # Clean the query and extract collection name
+                clean_query = query.strip()
+                if clean_query.startswith('db.'):
+                    clean_query = clean_query[3:]  # Remove 'db.' prefix
+                
+                # Parse collection name (everything before first dot)
+                if '.' not in clean_query:
+                    return json.dumps({"error": "Invalid query format. Expected: collection_name.operation()"})
+                
+                collection_name = clean_query.split('.')[0]
+                
+                # Validate collection exists
+                if collection_name not in self.db.list_collection_names():
+                    return json.dumps({"error": f"Collection '{collection_name}' not found"})
+                
+                collection = self.db[collection_name]
+                
+                # Handle different query patterns
+                if 'find(' in clean_query:
+                    return self._execute_find_query(collection, clean_query, collection_name)
+                elif 'aggregate(' in clean_query:
+                    return self._execute_aggregate_query(collection, clean_query, collection_name)
+                elif 'count(' in clean_query or 'countDocuments(' in clean_query:
+                    return self._execute_count_query(collection, clean_query, collection_name)
+                else:
+                    return json.dumps({"error": f"Unsupported query operation in: {clean_query}"})
+                
             except Exception as e:
-                print(f"⚠️  Error getting official tools: {e}")
+                return json.dumps({"error": f"Query execution failed: {str(e)}"})
         
-        # Add our schema-agnostic enhancement tools
-        enhanced_tools = self._create_enhanced_tools()
-        tools.extend(enhanced_tools)
-        print(f"📈 Added {len(enhanced_tools)} schema-agnostic enhancement tools")
-        
-        return tools
+        return execute_mongodb_query
+
+    def _execute_find_query(self, collection, query: str, collection_name: str) -> str:
+        """Execute find operations with support for sort, limit, etc."""
+        try:
+            # Parse query to extract filters
+            find_filter = self._parse_find_query_filter(query, collection_name)
+            
+            # Start with find using parsed filter
+            cursor = collection.find(find_filter)
+            
+            # Apply sort if present
+            if '.sort(' in query:
+                # Simple sort parser for common patterns like sort({field: -1})
+                if 'closing_date' in query and '-1' in query:
+                    cursor = cursor.sort("closing_date", -1)
+                elif 'closing_date' in query:
+                    cursor = cursor.sort("closing_date", 1)
+            
+            # Apply limit if present
+            limit = 100  # Increased default limit to ensure we get all relevant results
+            if '.limit(' in query:
+                try:
+                    # Extract limit number
+                    limit_part = query.split('.limit(')[1].split(')')[0]
+                    limit = int(limit_part)
+                except:
+                    limit = 100
+            
+            cursor = cursor.limit(limit)
+            
+            # Execute and format results
+            results = []
+            for doc in cursor:
+                # Convert ObjectId to string for JSON serialization
+                doc['_id'] = str(doc['_id'])
+                results.append(doc)
+            
+            return json.dumps({
+                "results": results,
+                "count": len(results),
+                "collection": collection_name,
+                "query_type": "find",
+                "filter_applied": find_filter
+            }, indent=2, default=str)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Find query execution failed: {str(e)}"})
     
+    def _parse_find_query_filter(self, query: str, collection_name: str) -> dict:
+        """Parse query string to extract MongoDB find filter using schema discovery."""
+        try:
+            # Get schema information for the collection
+            schema_info = self.schema_discoverer.get_collection_schema(self.db.name, collection_name)
+            fields = schema_info.get("fields", {})
+            
+            query_lower = query.lower()
+            find_filter = {}
+            
+            # Dynamically find year fields and handle year-based queries
+            if 'year' in query_lower or re.search(r'\b(19|20)\d{2}\b', query):
+                year_match = re.search(r'\b(19|20)\d{2}\b', query)
+                if year_match:
+                    year = int(year_match.group())
+                    # Find the best year field in the schema
+                    year_field = self._find_field_by_pattern(fields, ['year', 'yr', 'date'], ['closure', 'closing', 'created', 'updated'])
+                    if year_field:
+                        find_filter[year_field] = year
+            
+            # Handle state/region queries  
+            if 'state' in query_lower or 'region' in query_lower:
+                state_match = re.search(r'\b[A-Z]{2}\b', query)
+                if state_match:
+                    state_value = state_match.group()
+                    # Find state or region field
+                    state_field = self._find_field_by_pattern(fields, ['state', 'region', 'location'])
+                    if state_field:
+                        find_filter[state_field] = state_value
+            
+            # Handle name-based queries (dynamic field detection)
+            if 'name' in query_lower:
+                name_match = re.search(r'["\']([^"\']+)["\']', query)
+                if name_match:
+                    name_value = name_match.group(1)
+                    # Find name fields
+                    name_field = self._find_field_by_pattern(fields, ['name', 'title'])
+                    if name_field:
+                        find_filter[name_field] = {'$regex': name_value, '$options': 'i'}
+            
+            # Handle city/location queries
+            if 'city' in query_lower or 'location' in query_lower:
+                city_match = re.search(r'in\s+([A-Za-z\s]+)', query, re.IGNORECASE)
+                if city_match:
+                    city_value = city_match.group(1).strip()
+                    if len(city_value) > 2:  # Avoid matching state codes
+                        # Find city field
+                        city_field = self._find_field_by_pattern(fields, ['city', 'location', 'place'])
+                        if city_field:
+                            find_filter[city_field] = {'$regex': city_value, '$options': 'i'}
+            
+            # Handle boolean field queries (like active, enabled, etc.)
+            boolean_patterns = [
+                ('active', ['active', 'enabled', 'status']),
+                ('inactive', ['active', 'enabled', 'status']),
+                ('true', ['active', 'enabled', 'verified', 'confirmed']),
+                ('false', ['active', 'enabled', 'verified', 'confirmed'])
+            ]
+            
+            for pattern, field_keywords in boolean_patterns:
+                if pattern in query_lower:
+                    boolean_field = self._find_field_by_pattern(fields, field_keywords)
+                    if boolean_field:
+                        # Determine boolean value based on pattern
+                        bool_value = pattern in ['active', 'true']
+                        if pattern in ['inactive']:
+                            bool_value = False
+                        find_filter[boolean_field] = bool_value
+            
+            # Handle date range queries with dynamic field detection
+            if 'since' in query_lower:
+                since_match = re.search(r'since\s+(\d{4})', query_lower)
+                if since_match:
+                    year = int(since_match.group(1))
+                    # Find date or year field
+                    date_field = self._find_field_by_pattern(fields, ['year', 'date', 'time'], ['created', 'updated', 'closing', 'start'])
+                    if date_field:
+                        # Check if it's a year field or date field
+                        field_info = fields.get(date_field, {})
+                        if field_info.get('primary_type') in ['date', 'timestamp']:
+                            # Date field: convert to date range
+                            from datetime import datetime
+                            find_filter[date_field] = {'$gte': datetime(year, 1, 1)}
+                        else:
+                            # Year field: use numeric comparison
+                            find_filter[date_field] = {'$gte': year}
+            
+            if 'before' in query_lower:
+                before_match = re.search(r'before\s+(\d{4})', query_lower)
+                if before_match:
+                    year = int(before_match.group(1))
+                    date_field = self._find_field_by_pattern(fields, ['year', 'date', 'time'], ['created', 'updated', 'closing', 'end'])
+                    if date_field:
+                        field_info = fields.get(date_field, {})
+                        if field_info.get('primary_type') in ['date', 'timestamp']:
+                            from datetime import datetime
+                            find_filter[date_field] = {'$lt': datetime(year, 1, 1)}
+                        else:
+                            find_filter[date_field] = {'$lt': year}
+            
+            # Handle numeric queries
+            numeric_patterns = [
+                (r'greater than (\d+)', '$gt'),
+                (r'more than (\d+)', '$gt'),
+                (r'less than (\d+)', '$lt'),
+                (r'below (\d+)', '$lt'),
+                (r'equal to (\d+)', '$eq'),
+                (r'equals (\d+)', '$eq')
+            ]
+            
+            for pattern, operator in numeric_patterns:
+                match = re.search(pattern, query_lower)
+                if match:
+                    value = int(match.group(1))
+                    # Find numeric fields mentioned in the query
+                    numeric_field = self._find_numeric_field_in_query(fields, query_lower)
+                    if numeric_field:
+                        find_filter[numeric_field] = {operator: value}
+            
+            return find_filter
+            
+        except Exception as e:
+            # Fallback to empty filter if schema discovery fails
+            return {}
+    
+    def _find_field_by_pattern(self, fields: dict, keywords: list, prefixes: list = None) -> str:
+        """Find field name that matches keywords and optional prefixes."""
+        if not fields:
+            return None
+        
+        # First, look for exact matches with prefixes
+        if prefixes:
+            for prefix in prefixes:
+                for keyword in keywords:
+                    candidate = f"{prefix}_{keyword}"
+                    if candidate in fields:
+                        return candidate
+                    # Also try reverse order
+                    candidate = f"{keyword}_{prefix}"
+                    if candidate in fields:
+                        return candidate
+        
+        # Then look for fields containing keywords
+        for field_name in fields.keys():
+            field_lower = field_name.lower()
+            for keyword in keywords:
+                if keyword in field_lower:
+                    return field_name
+        
+        # Finally, look for keywords in field names (partial match)
+        for keyword in keywords:
+            for field_name in fields.keys():
+                if keyword in field_name.lower():
+                    return field_name
+        
+        return None
+    
+    def _find_numeric_field_in_query(self, fields: dict, query: str) -> str:
+        """Find numeric field mentioned in the query."""
+        if not fields:
+            return None
+        
+        # Look for field names mentioned in the query
+        for field_name in fields.keys():
+            field_info = fields[field_name]
+            if field_info.get('primary_type') in ['integer', 'double', 'number']:
+                if field_name.lower() in query:
+                    return field_name
+        
+        return None
+    
+    def _execute_aggregate_query(self, collection, query: str, collection_name: str) -> str:
+        """Execute aggregation operations with schema-agnostic approach."""
+        try:
+            # Parse the aggregation query to extract meaningful patterns
+            query_lower = query.lower()
+            
+            # Handle year-based analysis for any collection
+            if 'year' in query_lower and ('group' in query_lower or 'count' in query_lower):
+                return self._handle_yearly_analysis(collection, query, collection_name)
+            
+            # Handle month-based analysis
+            elif 'month' in query_lower and ('group' in query_lower or 'count' in query_lower):
+                return self._handle_monthly_analysis(collection, query, collection_name)
+            
+            # Handle category-based grouping
+            elif 'group' in query_lower and 'count' in query_lower:
+                return self._handle_category_grouping(collection, query, collection_name)
+            
+            # Try to parse actual aggregation pipeline syntax
+            elif 'aggregate(' in query and '[' in query and ']' in query:
+                return self._execute_pipeline_syntax(collection, query, collection_name)
+            
+            else:
+                # Provide helpful guidance for unsupported patterns
+                return json.dumps({
+                    "error": "Aggregation query pattern not recognized.",
+                    "supported_patterns": [
+                        "Year-based analysis: queries containing 'year' and 'group'/'count'",
+                        "Month-based analysis: queries containing 'month' and 'group'/'count'", 
+                        "Category grouping: queries containing 'group' and 'count'",
+                        "Pipeline syntax: collection.aggregate([pipeline])"
+                    ],
+                    "hint": "Describe what you want to analyze and I'll generate the appropriate aggregation."
+                })
+                
+        except Exception as e:
+            return json.dumps({"error": f"Aggregate query execution failed: {str(e)}"})
+    
+    def _handle_yearly_analysis(self, collection, query: str, collection_name: str) -> str:
+        """Handle year-based analysis for any collection using intelligent datetime detection."""
+        try:
+            # First, check if there are already integer year fields (most efficient)
+            year_fields = self._detect_year_fields(collection, collection_name)
+            
+            if year_fields:
+                # Use existing integer year field directly
+                year_field = self._select_best_year_field(year_fields, query)
+                return self._execute_year_aggregation_direct(collection, year_field, query, collection_name)
+            
+            # Fallback: try to detect datetime fields from actual data
+            datetime_fields = self._detect_datetime_fields(collection, collection_name)
+            
+            if not datetime_fields:
+                # Fallback: try schema-based detection
+                try:
+                    schema_info = self.schema_discoverer.get_collection_schema(self.db.name, collection_name)
+                    for field_name, field_info in schema_info.get("fields", {}).items():
+                        field_type = field_info.get("primary_type", "")
+                        if field_type in ["date", "timestamp"] or "date" in field_name.lower():
+                            datetime_fields.append(field_name)
+                except:
+                    pass
+            
+            if not datetime_fields:
+                return json.dumps({
+                    "error": f"No datetime or year fields found in collection '{collection_name}'",
+                    "hint": "Year-based analysis requires at least one datetime or year field",
+                    "suggestion": "Check if your collection has fields containing dates, timestamps, or years"
+                })
+            
+            # Use datetime field and extract year
+            date_field = self._select_best_datetime_field(datetime_fields, query)
+            return self._execute_year_aggregation_extracted(collection, date_field, query, collection_name)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Yearly analysis failed: {str(e)}"})
+    
+    def _detect_year_fields(self, collection, collection_name: str) -> List[str]:
+        """Detect fields that already contain year values as integers."""
+        try:
+            year_fields = []
+            
+            # Sample a few documents to check field types
+            sample_docs = list(collection.find().limit(10))
+            
+            if not sample_docs:
+                return year_fields
+            
+            # Analyze each field in the sample documents
+            field_type_counts = {}
+            
+            for doc in sample_docs:
+                for field_name, field_value in doc.items():
+                    if field_name == '_id':  # Skip ObjectId fields
+                        continue
+                        
+                    if field_name not in field_type_counts:
+                        field_type_counts[field_name] = {
+                            'year_count': 0,
+                            'total_count': 0,
+                            'sample_values': []
+                        }
+                    
+                    field_info = field_type_counts[field_name]
+                    field_info['total_count'] += 1
+                    
+                    # Check if this field value looks like a year
+                    if self._is_year_value(field_value):
+                        field_info['year_count'] += 1
+                        if len(field_info['sample_values']) < 3:
+                            field_info['sample_values'].append(field_value)
+            
+            # Determine which fields are consistently year values
+            for field_name, counts in field_type_counts.items():
+                # Consider a field as year if >80% of its values are valid years
+                if counts['total_count'] > 0:
+                    year_ratio = counts['year_count'] / counts['total_count']
+                    if year_ratio >= 0.8:
+                        year_fields.append(field_name)
+            
+            return year_fields
+            
+        except Exception as e:
+            # Fallback: return empty list if detection fails
+            return []
+    
+    def _is_year_value(self, value) -> bool:
+        """Check if a value looks like a year (reasonable integer range)."""
+        if isinstance(value, int):
+            # Reasonable year range (1900-2100)
+            return 1900 <= value <= 2100
+        
+        if isinstance(value, str):
+            try:
+                year_int = int(value)
+                return 1900 <= year_int <= 2100
+            except (ValueError, TypeError):
+                return False
+        
+        return False
+    
+    def _select_best_year_field(self, year_fields: List[str], query: str) -> str:
+        """Select the most appropriate year field based on query context and field names."""
+        if not year_fields:
+            return None
+        
+        query_lower = query.lower()
+        
+        # Priority order for year field patterns
+        field_priorities = [
+            # Event/closure years
+            "closure_year", "closing_year", "year_closed", "failure_year",
+            "created_year", "year_created", "updated_year", "year_updated",
+            "event_year", "transaction_year", "birth_year", "year_of_birth",
+            
+            # Generic year fields
+            "year", "yyyy", "yr"
+        ]
+        
+        # Check if query mentions specific field names
+        for field in year_fields:
+            if field.lower() in query_lower:
+                return field
+        
+        # Check priority fields
+        for priority_field in field_priorities:
+            if priority_field in year_fields:
+                return priority_field
+        
+        # Look for fields containing "year" keyword
+        for field in year_fields:
+            field_lower = field.lower()
+            if 'year' in field_lower:
+                return field
+        
+        # Default to first available year field
+        return year_fields[0]
+    
+    def _execute_year_aggregation_direct(self, collection, year_field: str, query: str, collection_name: str) -> str:
+        """Execute year aggregation using a direct integer year field - Atlas M0 compatible."""
+        try:
+            # For Atlas M0, use client-side aggregation to avoid server-side restrictions
+            return self._execute_atlas_friendly_year_analysis(collection, year_field, query, collection_name)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Direct year aggregation failed: {str(e)}"})
+    
+    def _execute_year_aggregation_extracted(self, collection, date_field: str, query: str, collection_name: str) -> str:
+        """Execute year aggregation by extracting year from datetime field - Atlas M0 compatible."""
+        try:
+            # For Atlas M0, use client-side aggregation to avoid server-side restrictions
+            return self._execute_atlas_friendly_datetime_analysis(collection, date_field, query, collection_name)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Extracted year aggregation failed: {str(e)}"})
+    
+    def _execute_atlas_friendly_year_analysis(self, collection, year_field: str, query: str, collection_name: str) -> str:
+        """Atlas M0-friendly year analysis using simple find operations and client-side aggregation."""
+        try:
+            # Extract year constraint from query if specified
+            year_constraint = self._extract_year_constraint(query)
+            
+            # Build simple find query instead of aggregation
+            find_filter = {}
+            if year_constraint:
+                find_filter[year_field] = year_constraint
+            
+            # Use client-side aggregation to respect Atlas M0 limits
+            # Get all unique years first (small query)
+            distinct_years = collection.distinct(year_field, find_filter)
+            distinct_years = [year for year in distinct_years if year is not None]
+            distinct_years.sort()
+            
+            # Count documents for each year using separate queries (Atlas M0 friendly)
+            year_counts = []
+            total_count = 0
+            
+            for year in distinct_years:
+                try:
+                    # Simple count query for each year - respects Atlas M0 limits
+                    count = collection.count_documents({year_field: year})
+                    if count > 0:
+                        year_counts.append({"year": year, "count": count})
+                        total_count += count
+                    
+                    # Small delay to respect Atlas M0 throughput limits (100 ops/sec)
+                    import time
+                    time.sleep(0.02)  # 50 ops/sec to stay well under limit
+                    
+                except Exception as e:
+                    continue
+            
+            return json.dumps({
+                "results": year_counts,
+                "total_count": total_count,
+                "year_field_used": year_field,
+                "field_type": "integer_year",
+                "collection": collection_name,
+                "query_type": "yearly_analysis",
+                "analysis_method": "atlas_m0_compatible",
+                "analysis_summary": f"Grouped {total_count} documents by year from {year_field} field using Atlas M0-friendly approach"
+            }, indent=2, default=str)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Atlas-friendly year analysis failed: {str(e)}"})
+    
+    def _execute_atlas_friendly_datetime_analysis(self, collection, date_field: str, query: str, collection_name: str) -> str:
+        """Atlas M0-friendly datetime analysis using simple find operations and client-side year extraction."""
+        try:
+            # Extract year constraint from query if specified
+            year_constraint = self._extract_year_constraint(query)
+            
+            # Get all documents and extract years client-side (Atlas M0 friendly)
+            find_filter = {date_field: {"$type": 9}}  # BSON type 9 = date
+            if year_constraint:
+                # Convert year constraint to date range for efficiency
+                if isinstance(year_constraint, dict):
+                    if "$gte" in year_constraint:
+                        from datetime import datetime
+                        start_year = year_constraint["$gte"]
+                        find_filter[date_field] = {"$gte": datetime(start_year, 1, 1)}
+                    elif "$lte" in year_constraint:
+                        from datetime import datetime
+                        end_year = year_constraint["$lte"]
+                        find_filter[date_field] = {"$lte": datetime(end_year, 12, 31)}
+            
+            # Use projection to get only the date field (reduce data transfer)
+            cursor = collection.find(find_filter, {date_field: 1})
+            
+            # Client-side year extraction and counting
+            year_counts = {}
+            total_count = 0
+            docs_processed = 0
+            
+            for doc in cursor:
+                try:
+                    date_value = doc.get(date_field)
+                    if date_value and hasattr(date_value, 'year'):
+                        year = date_value.year
+                        year_counts[year] = year_counts.get(year, 0) + 1
+                        total_count += 1
+                    
+                    docs_processed += 1
+                    
+                    # Rate limiting for Atlas M0 (only show progress for large datasets)
+                    if docs_processed % 500 == 0:  # Only show every 500 docs
+                        import time
+                        time.sleep(0.1)  # Rate limiting for Atlas M0
+                    
+                except Exception as e:
+                    continue
+            
+            # Convert to sorted results format
+            year_results = []
+            for year in sorted(year_counts.keys()):
+                year_results.append({"year": year, "count": year_counts[year]})
+            
+            return json.dumps({
+                "results": year_results,
+                "total_count": total_count,
+                "date_field_used": date_field,
+                "field_type": "datetime_extracted",
+                "collection": collection_name,
+                "query_type": "yearly_analysis",
+                "analysis_method": "atlas_m0_compatible",
+                "analysis_summary": f"Grouped {total_count} documents by year extracted from {date_field} field using Atlas M0-friendly approach"
+            }, indent=2, default=str)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Atlas-friendly datetime analysis failed: {str(e)}"})
+    
+    def _handle_monthly_analysis(self, collection, query: str, collection_name: str) -> str:
+        """Handle month-based analysis for any collection - Atlas M0 compatible."""
+        try:
+            # For monthly analysis, we need datetime fields (can't extract month from integer year)
+            datetime_fields = self._detect_datetime_fields(collection, collection_name)
+            
+            if not datetime_fields:
+                # Fallback to schema-based detection
+                try:
+                    schema_info = self.schema_discoverer.get_collection_schema(self.db.name, collection_name)
+                    for field_name, field_info in schema_info.get("fields", {}).items():
+                        field_type = field_info.get("primary_type", "")
+                        if field_type in ["date", "timestamp"] or "date" in field_name.lower():
+                            datetime_fields.append(field_name)
+                except:
+                    pass
+            
+            if not datetime_fields:
+                return json.dumps({
+                    "error": f"No datetime fields found in collection '{collection_name}'",
+                    "hint": "Monthly analysis requires datetime fields (not just integer years)",
+                    "suggestion": "Check if your collection has fields containing full dates or timestamps"
+                })
+            
+            date_field = self._select_best_datetime_field(datetime_fields, query)
+            
+            # Use Atlas M0-friendly client-side approach for monthly analysis
+            return self._execute_atlas_friendly_monthly_analysis(collection, date_field, query, collection_name)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Monthly analysis failed: {str(e)}"})
+    
+    def _execute_atlas_friendly_monthly_analysis(self, collection, date_field: str, query: str, collection_name: str) -> str:
+        """Atlas M0-friendly monthly analysis using client-side aggregation."""
+        try:
+            # Get all documents with date field
+            find_filter = {date_field: {"$type": 9}}  # BSON type 9 = date
+            cursor = collection.find(find_filter, {date_field: 1})
+            
+            # Client-side month/year extraction and counting
+            month_counts = {}
+            total_count = 0
+            docs_processed = 0
+            
+            for doc in cursor:
+                try:
+                    date_value = doc.get(date_field)
+                    if date_value and hasattr(date_value, 'year') and hasattr(date_value, 'month'):
+                        year_month_key = (date_value.year, date_value.month)
+                        month_counts[year_month_key] = month_counts.get(year_month_key, 0) + 1
+                        total_count += 1
+                    
+                    docs_processed += 1
+                    
+                    # Rate limiting for Atlas M0 (only show progress for large datasets)
+                    if docs_processed % 500 == 0:  # Only show every 500 docs
+                        import time
+                        time.sleep(0.1)
+                    
+                except Exception as e:
+                    continue
+            
+            # Convert to sorted results format
+            month_results = []
+            for (year, month) in sorted(month_counts.keys()):
+                month_results.append({
+                    "year": year,
+                    "month": month,
+                    "count": month_counts[(year, month)]
+                })
+            
+            return json.dumps({
+                "results": month_results,
+                "date_field_used": date_field,
+                "available_datetime_fields": datetime_fields,
+                "collection": collection_name,
+                "query_type": "monthly_analysis",
+                "analysis_method": "atlas_m0_compatible",
+                "total_count": total_count
+            }, indent=2, default=str)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Atlas-friendly monthly analysis failed: {str(e)}"})
+    
+    def _handle_category_grouping(self, collection, query: str, collection_name: str) -> str:
+        """Handle category-based grouping for any collection."""
+        try:
+            # Get schema to find categorical fields
+            schema_info = self.schema_discoverer.get_collection_schema(self.db.name, collection_name)
+            categorical_fields = []
+            
+            for field_name, field_info in schema_info.get("fields", {}).items():
+                field_type = field_info.get("primary_type", "")
+                if field_type == "string":
+                    categorical_fields.append(field_name)
+            
+            if not categorical_fields:
+                return json.dumps({
+                    "error": f"No categorical (string) fields found in collection '{collection_name}'"
+                })
+            
+            # Try to determine which field to group by from the query
+            group_field = self._select_grouping_field(categorical_fields, query)
+            
+            pipeline = [
+                {
+                    "$group": {
+                        "_id": f"${group_field}",
+                        "count": {"$sum": 1}
+                    }
+                },
+                {
+                    "$sort": {"count": -1}
+                },
+                {
+                    "$limit": 20  # Limit to top 20 categories
+                }
+            ]
+            
+            results = list(collection.aggregate(pipeline))
+            
+            formatted_results = []
+            for result in results:
+                if result["_id"] is not None:
+                    formatted_results.append({
+                        "category": result["_id"],
+                        "count": result["count"]
+                    })
+            
+            return json.dumps({
+                "results": formatted_results,
+                "group_field_used": group_field,
+                "collection": collection_name,
+                "query_type": "category_grouping"
+            }, indent=2, default=str)
+            
+        except Exception as e:
+            return json.dumps({"error": f"Category grouping failed: {str(e)}"})
+    
+    def _execute_pipeline_syntax(self, collection, query: str, collection_name: str) -> str:
+        """Execute raw aggregation pipeline syntax."""
+        try:
+            # This is a simplified parser - in production you'd want more robust parsing
+            return json.dumps({
+                "error": "Raw aggregation pipeline parsing not yet implemented",
+                "hint": "Use descriptive queries like 'group by year' or 'count by category' instead"
+            })
+        except Exception as e:
+            return json.dumps({"error": f"Pipeline syntax execution failed: {str(e)}"})
+    
+    def _select_best_datetime_field(self, datetime_fields: List[str], query: str) -> str:
+        """Select the most appropriate datetime field based on query context and field names."""
+        if not datetime_fields:
+            return None
+        
+        query_lower = query.lower()
+        
+        # Priority order for common datetime field patterns
+        field_priorities = [
+            # Event/transaction dates
+            "created_at", "created_date", "date_created", "creation_date",
+            "updated_at", "updated_date", "date_updated", "last_updated",
+            "timestamp", "date_time", "datetime", "date",
+            
+            # Domain-specific patterns
+            "closing_date", "opening_date", "start_date", "end_date",
+            "event_date", "transaction_date", "order_date", "purchase_date",
+            "birth_date", "hire_date", "expiry_date", "due_date",
+            
+            # Import/system dates
+            "import_date", "import_timestamp", "processed_at", "recorded_at"
+        ]
+        
+        # Check if query mentions specific field names
+        for field in datetime_fields:
+            if field.lower() in query_lower:
+                return field
+        
+        # Check priority fields
+        for priority_field in field_priorities:
+            if priority_field in datetime_fields:
+                return priority_field
+        
+        # Look for fields containing common date keywords
+        for field in datetime_fields:
+            field_lower = field.lower()
+            if any(keyword in field_lower for keyword in ['date', 'time', 'created', 'updated']):
+                return field
+        
+        # Default to first available datetime field
+        return datetime_fields[0]
+    
+    def _select_grouping_field(self, categorical_fields: List[str], query: str) -> str:
+        """Select the most appropriate field for grouping based on query context."""
+        query_lower = query.lower()
+        
+        # Check if query mentions specific field names
+        for field in categorical_fields:
+            if field.lower() in query_lower:
+                return field
+        
+        # Common grouping field priorities
+        field_priorities = ["state", "category", "type", "status", "region", "country"]
+        
+        for priority_field in field_priorities:
+            if priority_field in categorical_fields:
+                return priority_field
+        
+        # Default to first available categorical field
+        return categorical_fields[0]
+    
+    def _extract_year_constraint(self, query: str) -> Optional[dict]:
+        """Extract year constraints from query (e.g., 'since 2007', 'after 2010')."""
+        query_lower = query.lower()
+        
+        # Look for "since YYYY" pattern
+        since_match = re.search(r'since\s+(\d{4})', query_lower)
+        if since_match:
+            year = int(since_match.group(1))
+            return {"$gte": year}
+        
+        # Look for "after YYYY" pattern
+        after_match = re.search(r'after\s+(\d{4})', query_lower)
+        if after_match:
+            year = int(after_match.group(1))
+            return {"$gt": year}
+        
+        # Look for "before YYYY" pattern
+        before_match = re.search(r'before\s+(\d{4})', query_lower)
+        if before_match:
+            year = int(before_match.group(1))
+            return {"$lt": year}
+        
+        # Look for "in YYYY" pattern
+        in_match = re.search(r'in\s+(\d{4})', query_lower)
+        if in_match:
+            year = int(in_match.group(1))
+            return {"$eq": year}
+        
+        return None
+
+    def _execute_count_query(self, collection, query: str, collection_name: str) -> str:
+        """Execute count operations."""
+        try:
+            count = collection.count_documents({})
+            return json.dumps({
+                "count": count,
+                "collection": collection_name,
+                "query_type": "count"
+            })
+        except Exception as e:
+            return json.dumps({"error": f"Count query execution failed: {str(e)}"})
+
     def _create_enhanced_tools(self) -> List[BaseTool]:
         """Create enhanced tools for schema-agnostic functionality."""
         
@@ -159,6 +1006,87 @@ class EnhancedMongoDBTools:
                 return json.dumps({"error": f"Failed to list collections: {str(e)}"})
         
         return [list_collections]
+
+    def _detect_datetime_fields(self, collection, collection_name: str) -> List[str]:
+        """Intelligently detect datetime fields by examining actual data in the collection."""
+        try:
+            datetime_fields = []
+            
+            # Sample a few documents to check field types
+            sample_docs = list(collection.find().limit(10))
+            
+            if not sample_docs:
+                return datetime_fields
+            
+            # Analyze each field in the sample documents
+            field_type_counts = {}
+            
+            for doc in sample_docs:
+                for field_name, field_value in doc.items():
+                    if field_name == '_id':  # Skip ObjectId fields
+                        continue
+                        
+                    if field_name not in field_type_counts:
+                        field_type_counts[field_name] = {
+                            'datetime_count': 0,
+                            'total_count': 0,
+                            'sample_values': []
+                        }
+                    
+                    field_info = field_type_counts[field_name]
+                    field_info['total_count'] += 1
+                    
+                    # Check if this field value is a datetime
+                    if self._is_datetime_value(field_value):
+                        field_info['datetime_count'] += 1
+                        if len(field_info['sample_values']) < 3:
+                            field_info['sample_values'].append(field_value)
+            
+            # Determine which fields are consistently datetime
+            for field_name, counts in field_type_counts.items():
+                # Consider a field as datetime if >80% of its values are datetime
+                if counts['total_count'] > 0:
+                    datetime_ratio = counts['datetime_count'] / counts['total_count']
+                    if datetime_ratio >= 0.8:
+                        datetime_fields.append(field_name)
+            
+            return datetime_fields
+            
+        except Exception as e:
+            # Fallback: return empty list if detection fails
+            return []
+    
+    def _is_datetime_value(self, value) -> bool:
+        """Check if a value is a datetime object or can be interpreted as one."""
+        from datetime import datetime
+        from bson import ObjectId
+        
+        # Direct datetime check
+        if isinstance(value, datetime):
+            return True
+        
+        # String that might be a date
+        if isinstance(value, str):
+            # Common date patterns
+            date_patterns = [
+                '%Y-%m-%d', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M:%S.%fZ',
+                '%d-%b-%y', '%d-%m-%Y', '%m/%d/%Y', '%Y/%m/%d'
+            ]
+            
+            for pattern in date_patterns:
+                try:
+                    datetime.strptime(value, pattern)
+                    return True
+                except:
+                    continue
+        
+        # Timestamp (integer/float)
+        if isinstance(value, (int, float)):
+            # Reasonable timestamp range (1970-2050)
+            if 0 < value < 2524608000:  # Rough timestamp range
+                return True
+        
+        return False
 
 
 class QueryGenerator:

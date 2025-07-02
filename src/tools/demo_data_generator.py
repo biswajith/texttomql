@@ -20,7 +20,7 @@ class DemoDataGenerator:
     def __init__(self, database: Optional[Database] = None):
         """Initialize with database connection."""
         self.db = database
-        logger.info(f"Initialized DemoDataGenerator with database: {database.name if database else 'None'}")
+        logger.info(f"Initialized DemoDataGenerator with database: {database.name if database is not None else 'None'}")
         
     @handle_exceptions
     @log_performance("Load bank failures from CSV")
@@ -108,7 +108,7 @@ class DemoDataGenerator:
             raise DataImportError(f"Error reading CSV file: {e}")
         
         if bank_failures:
-            if self.db:
+            if self.db is not None:
                 try:
                     # Clear existing data and insert new
                     self.db.bank_failures.delete_many({})
@@ -172,7 +172,7 @@ class DemoDataGenerator:
     @handle_exceptions
     def get_collections_summary(self) -> Dict[str, Any]:
         """Get summary of all collections in the database."""
-        if not self.db:
+        if self.db is None:
             logger.error("No database connection available for summary")
             raise DataImportError("No database connection available")
             

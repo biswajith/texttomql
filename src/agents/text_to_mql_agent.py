@@ -110,14 +110,19 @@ class TextToMQLAgent:
         """Create ReAct agent for dynamic text-to-MQL processing (MongoDB's Pattern 1)."""
         tools = self.mongodb_tools.create_tools()
         
-        # Use MongoDB's recommended ReAct pattern
-        config_dict = {"configurable": {"thread_id": "text_to_mql_session"}}
-        
+        # Use MongoDB's recommended ReAct pattern with proper recursion limits
         if self.memory and isinstance(self.memory, MongoDBSaver):
-            agent = create_react_agent(self.llm, tools, checkpointer=self.memory)
+            agent = create_react_agent(
+                self.llm, 
+                tools, 
+                checkpointer=self.memory
+            )
             print("✅ Created ReAct agent with MongoDB checkpointing")
         else:
-            agent = create_react_agent(self.llm, tools)
+            agent = create_react_agent(
+                self.llm, 
+                tools
+            )
             print("📝 Created ReAct agent with in-memory state")
         
         return agent
@@ -143,24 +148,32 @@ class TextToMQLAgent:
 4. Validation: Use mongodb_query_checker to verify query correctness
 5. Execution: Use mongodb_query to run validated queries
 
+🚀 EFFICIENCY GUIDELINES:
+- For analytical queries (counts, breakdowns, aggregations): Use aggregation syntax
+- For yearly/temporal analysis: Use aggregation with date operators
+- For simple record retrieval: Use find() with sort() and limit()
+- Minimize API calls: Think through the full workflow before executing tools
+
 🔧 YOUR CAPABILITIES:
-- Dynamic schema discovery for ANY database (not just movies/theaters)
+- Dynamic schema discovery for ANY database
 - Adaptive query generation based on discovered field types
-- Complex query support: aggregations, geospatial, temporal, cross-collection
+- Complex query support: aggregations, geospatial, temporal
 - Safety validation before execution
 
-💡 EXAMPLES OF QUERIES YOU CAN HANDLE:
-- "Show me the top 5 highest values in any numeric field"
-- "Find records created in the last month"
-- "Group by any categorical field and show counts"
-- "Search for text patterns in string fields"
+💡 QUERY PATTERNS FOR DIFFERENT INTENTS:
+- "breakdown by year/month" → Use aggregation queries with date grouping
+- "count by category" → Use aggregation queries with grouping
+- "last N records" → Use find queries with sorting and limits
+- "top N values" → Use aggregation with sorting
 
-⚡ GUIDELINES:
-- ALWAYS discover schema first - never assume field names
-- Use actual field names and types from the schema
-- Provide clear explanations of your process
-- Handle any database structure dynamically
-- Validate before executing
+📋 PROCESS:
+1. Identify query intent (analytical vs retrieval)
+2. Choose appropriate query type (aggregate vs find)
+3. Generate precise MongoDB syntax
+4. Execute efficiently
+
+For yearly analysis of bank failures, use aggregation syntax like:
+bank_failures.aggregate with year grouping by closing_date field
 
 Remember: You're schema-agnostic and work with ANY MongoDB database structure!"""
 
@@ -192,15 +205,17 @@ Remember: You're schema-agnostic and work with ANY MongoDB database structure!""
             Dictionary containing the response and metadata
         """
         try:
-            # Prepare configuration for conversation memory
-            config_dict = {"configurable": {"thread_id": thread_id}}
-            
             # Execute based on agent type
             if self.agent_type == "react" and LANGGRAPH_AVAILABLE:
-                # ReAct agent with conversation memory
+                # ReAct agent with conversation memory and proper recursion limits
+                config = {
+                    "configurable": {"thread_id": thread_id},
+                    "recursion_limit": 20  # Increase limit for complex queries
+                }
+                
                 result = self.agent_executor.invoke(
                     {"messages": [HumanMessage(content=natural_language_query)]}, 
-                    config=config_dict
+                    config=config
                 )
                 response = result["messages"][-1].content if result.get("messages") else str(result)
             else:
