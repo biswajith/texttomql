@@ -1,8 +1,18 @@
 # Text-to-MQL Implementation
 
-🚀 **Transform natural language into MongoDB queries using LangChain and OpenAI**
+🚀 **Following [MongoDB's Official Text-to-MQL Patterns](https://www.mongodb.com/company/blog/technical/natural-language-agents-mongodb-text-mql-langchain)**
 
-This implementation provides a comprehensive, schema-agnostic approach to convert natural language queries into MongoDB Query Language (MQL) using LangChain agents and OpenAI's language models.
+This implementation provides a comprehensive, schema-agnostic approach following MongoDB's exact official guidelines for converting natural language queries into MongoDB Query Language (MQL) using LangChain agents and OpenAI's language models.
+
+## 🎯 Official MongoDB Alignment
+
+This implementation follows the **exact patterns** from MongoDB's official blog post:
+
+✅ **Text-to-MQL Workflow**: Discovery → Schema Understanding → Query Generation → Validation → Execution  
+✅ **Agent Architecture Patterns**: Both ReAct (flexible) and Structured (predictable) workflows  
+✅ **LangChain Integration**: Uses `langchain-mongodb` and official MongoDB toolkit when available  
+✅ **Conversational Memory**: MongoDB checkpointing for persistent conversation context  
+✅ **Schema-Agnostic Design**: Works with ANY database, not just specific examples like MFlix
 
 ## ✨ Features
 
@@ -44,7 +54,12 @@ Text Input → Collection Analysis → MQL Creation → Syntax Check → Databas
 ```bash
 git clone <repository-url>
 cd texttomql
+
+# Install core dependencies
 pip install -r requirements.txt
+
+# Optional: Install MongoDB's official LangChain extensions for full feature support
+pip install langchain-mongodb langgraph langgraph-checkpoint-mongodb
 ```
 
 2. **Set up environment variables:**
@@ -279,6 +294,14 @@ For issues and questions:
 2. Run the mock tests to validate your setup
 3. Review the configuration settings
 4. Create a new issue with detailed information
+
+## 📚 Documentation
+
+For detailed information about deployment, implementation, and production status:
+
+- **[Deployment Guide](docs/DEPLOYMENT.md)** - Complete production deployment instructions with Docker, security, monitoring, and maintenance procedures
+- **[Production Status](docs/PRODUCTION_STATUS.md)** - Current production readiness status, test results, and deployment checklist  
+- **[Implementation Summary](docs/IMPLEMENTATION_SUMMARY.md)** - Technical implementation details and MongoDB official pattern compliance
 
 ## 🙏 Acknowledgments
 

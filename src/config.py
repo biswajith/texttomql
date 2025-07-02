@@ -3,9 +3,13 @@
 import os
 from typing import Optional
 from dotenv import load_dotenv
+from .logger import get_logger
+from .exceptions import ConfigurationError
 
 # Load environment variables
 load_dotenv()
+
+logger = get_logger(__name__)
 
 class Config:
     """Configuration settings for the text-to-MQL application."""
@@ -32,11 +36,30 @@ class Config:
     @classmethod
     def validate(cls) -> bool:
         """Validate that required configuration is present."""
-        if not cls.OPENAI_API_KEY:
-            raise ValueError("OPENAI_API_KEY is required")
-        if not cls.MONGODB_URI:
-            raise ValueError("MONGODB_URI is required")
-        return True
+        logger.info("Validating configuration...")
+        
+        try:
+            if not cls.OPENAI_API_KEY:
+                raise ConfigurationError("OPENAI_API_KEY is required")
+            if not cls.MONGODB_URI:
+                raise ConfigurationError("MONGODB_URI is required")
+            
+            # Validate integer fields
+            if cls.SCHEMA_CACHE_TTL <= 0:
+                raise ConfigurationError("SCHEMA_CACHE_TTL must be positive")
+            if cls.MAX_SAMPLE_SIZE <= 0:
+                raise ConfigurationError("MAX_SAMPLE_SIZE must be positive")
+            if cls.QUERY_TIMEOUT <= 0:
+                raise ConfigurationError("QUERY_TIMEOUT must be positive")
+            if cls.MAX_RESULTS <= 0:
+                raise ConfigurationError("MAX_RESULTS must be positive")
+            
+            logger.info("Configuration validation successful")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Configuration validation failed: {e}")
+            raise
 
 # Global config instance
 config = Config() 

@@ -1,7 +1,19 @@
-langchain-openai>=0.1.0
-pymongo>=4.6.0
+# Core LangChain packages (aligned with MongoDB blog recommendations)
+langchain>=0.3.26
+langchain-core>=0.3.67
+langchain-openai>=0.3.27
+
+# MongoDB-specific packages (from MongoDB's official blog)
+pymongo>=4.12.1
+langchain-mongodb>=0.6.2              # Version 0.6.0+ required for agent_toolkit
+
+# LangGraph for MongoDB's official agent patterns
+langgraph>=0.5.0                      # MongoDB's ReAct and Structured workflow patterns
+langgraph-checkpoint-mongodb>=0.1.4   # MongoDB checkpointing for conversation memory
+
+# OpenAI API  
+openai>=1.50.0
+
+# Additional utilities
 python-dotenv>=1.0.0
-langchain>=0.1.0
-langchain-core>=0.1.25
-pydantic>=2.0.0
-openai>=1.50.0 
+pydantic>=2.0.0 

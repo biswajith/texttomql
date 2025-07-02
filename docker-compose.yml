@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:5.0
+    container_name: text-to-mql-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: secure_password
+      MONGO_INITDB_DATABASE: text_to_mql_db
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    ports:
+      - "27017:27017"
+    networks:
+      - text-to-mql-network
+
+  text-to-mql:
+    build: .
+    container_name: text-to-mql-app
+    restart: unless-stopped
+    environment:
+      - MONGODB_URI=mongodb://textmql_user:user_password@mongodb:27017/text_to_mql_db?authSource=text_to_mql_db
+      - DATABASE_NAME=text_to_mql_db
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=gpt-4o-mini
+      - LOG_LEVEL=INFO
+      - LOG_TO_FILE=true
+      - LOG_TO_CONSOLE=true
+      - ENVIRONMENT=production
+    volumes:
+      - ./logs:/app/logs
+      - ./download-data.csv:/app/download-data.csv:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      - mongodb
+    networks:
+      - text-to-mql-network
+    command: ["python", "main.py", "--mode", "interactive"]
+
+volumes:
+  mongodb_data:
+
+networks:
+  text-to-mql-network:
+    driver: bridge 

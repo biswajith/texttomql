@@ -1,4 +1,4 @@
-"""MongoDB tools for text-to-MQL functionality."""
+"""MongoDB tools for text-to-MQL functionality following MongoDB's official patterns."""
 
 import json
 import re
@@ -9,8 +9,21 @@ from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.collection import Collection
 from pymongo.errors import PyMongoError, OperationFailure
-from schema_discovery import SchemaDiscoverer
-from config import config
+
+# Import MongoDB's official toolkit components
+try:
+    from langchain_mongodb.agent_toolkit import MongoDBDatabase, MongoDBDatabaseToolkit
+    MONGODB_TOOLKIT_AVAILABLE = True
+except ImportError:
+    MONGODB_TOOLKIT_AVAILABLE = False
+    print("Warning: langchain-mongodb not available. Using custom implementation.")
+
+from .schema_discovery import SchemaDiscoverer
+from .config import config
+from .logger import get_logger, log_performance
+from .exceptions import ToolCreationError, QueryExecutionError, handle_exceptions
+
+logger = get_logger(__name__)
 
 
 class MongoDBToolsError(Exception):
@@ -60,16 +73,52 @@ class QueryExecutionInput(BaseModel):
     limit: Optional[int] = Field(default=None, description="Maximum number of results")
 
 
-class MongoDBTools:
-    """MongoDB tools for schema discovery and query operations."""
+class EnhancedMongoDBTools:
+    """Enhanced MongoDB tools that combine official MongoDB toolkit with schema-agnostic capabilities."""
     
-    def __init__(self, database: Database):
-        """Initialize MongoDB tools."""
+    def __init__(self, database: Database, llm=None):
+        """Initialize MongoDB tools with both official and custom implementations."""
         self.db = database
+        self.llm = llm
         self.schema_discoverer = SchemaDiscoverer(database)
         
+        # Try to use official MongoDB toolkit if available
+        if MONGODB_TOOLKIT_AVAILABLE and llm:
+            try:
+                # Create MongoDB database wrapper as per official blog
+                self.mongodb_db = MongoDBDatabase(database=database)
+                self.official_toolkit = MongoDBDatabaseToolkit(db=self.mongodb_db, llm=llm)
+                self.use_official_toolkit = True
+                print("✅ Using official MongoDB LangChain toolkit")
+            except Exception as e:
+                print(f"⚠️  Official toolkit initialization failed: {e}. Using custom implementation.")
+                self.use_official_toolkit = False
+        else:
+            self.use_official_toolkit = False
+            print("📝 Using custom MongoDB tools implementation")
+        
     def create_tools(self) -> List[BaseTool]:
-        """Create all MongoDB tools for the agent."""
+        """Create all MongoDB tools for the agent following MongoDB's patterns."""
+        tools = []
+        
+        # Add official MongoDB tools if available
+        if self.use_official_toolkit:
+            try:
+                official_tools = self.official_toolkit.get_tools()
+                tools.extend(official_tools)
+                print(f"✅ Added {len(official_tools)} official MongoDB tools")
+            except Exception as e:
+                print(f"⚠️  Error getting official tools: {e}")
+        
+        # Add our schema-agnostic enhancement tools
+        enhanced_tools = self._create_enhanced_tools()
+        tools.extend(enhanced_tools)
+        print(f"📈 Added {len(enhanced_tools)} schema-agnostic enhancement tools")
+        
+        return tools
+    
+    def _create_enhanced_tools(self) -> List[BaseTool]:
+        """Create enhanced tools for schema-agnostic functionality."""
         
         @tool("mongodb_list_collections", args_schema=CollectionListInput)
         def list_collections(filter_pattern: Optional[str] = None) -> str:
@@ -573,4 +622,11 @@ class QueryExecutor:
                 "field": field,
                 "unique_count": len(distinct_values)
             }
-        } 
+        }
+
+
+# Legacy class for backward compatibility
+class MongoDBTools(EnhancedMongoDBTools):
+    """Backward compatibility wrapper."""
+    def __init__(self, database: Database):
+        super().__init__(database, llm=None)

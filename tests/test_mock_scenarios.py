@@ -1,13 +1,18 @@
 """Mock test scenarios for text-to-MQL functionality."""
 
 import unittest
+import sys
+import os
 from unittest.mock import Mock, patch, MagicMock
 from pymongo.database import Database
 from pymongo.collection import Collection
 
-from schema_discovery import SchemaDiscoverer
-from mongodb_tools import MongoDBTools
-from text_to_mql_agent import TextToMQLAgent
+# Add src to path for testing
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+
+from src.schema_discovery import SchemaDiscoverer
+from src.mongodb_tools import MongoDBTools
+from src.text_to_mql_agent import TextToMQLAgent
 
 
 class MockTestScenarios(unittest.TestCase):
@@ -150,7 +155,7 @@ class MockTestScenarios(unittest.TestCase):
         # Since QueryGenerator is currently incomplete, let's test basic structure
         # This test would be enabled once QueryGenerator is fully implemented
         try:
-            from mongodb_tools import QueryGenerator
+            from src.mongodb_tools import QueryGenerator
             generator = QueryGenerator(mock_schema)
             
             # Test basic query generation
