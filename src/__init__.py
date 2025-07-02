@@ -4,32 +4,26 @@ __version__ = "1.0.0"
 __author__ = "Text-to-MQL Team"
 __description__ = "Convert natural language to MongoDB queries using LangChain and OpenAI"
 
-# Import key components for easy access
+# Simplified imports for text-to-MQL without agent complexity
 from .core import (
-    Config, config,
+    config,
     TextToMQLError, ConfigurationError, DatabaseConnectionError,
     get_logger
 )
 from .database import (
-    SchemaDiscoverer,
-    EnhancedMongoDBTools, MongoDBTools
+    SchemaDiscoverer
 )
-from .agents import (
-    TextToMQLAgent, create_text_to_mql_agent
-)
-from .tools import (
-    DemoDataGenerator
+from .core.simple_text_to_mql import (
+    SimpleTextToMQL, create_simple_text_to_mql
 )
 
-# Public API
+# Public API (simplified)
 __all__ = [
     # Core
-    'Config', 'config', 'TextToMQLError', 'ConfigurationError', 
+    'config', 'TextToMQLError', 'ConfigurationError', 
     'DatabaseConnectionError', 'get_logger',
     # Database
-    'SchemaDiscoverer', 'EnhancedMongoDBTools', 'MongoDBTools',
-    # Agents
-    'TextToMQLAgent', 'create_text_to_mql_agent',
-    # Tools
-    'DemoDataGenerator'
+    'SchemaDiscoverer',
+    # Simplified Text-to-MQL
+    'SimpleTextToMQL', 'create_simple_text_to_mql'
 ] 

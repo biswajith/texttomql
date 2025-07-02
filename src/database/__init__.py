@@ -3,7 +3,6 @@
 from .schema_discovery import SchemaDiscoverer
 from .mongodb_tools import (
     EnhancedMongoDBTools,
-    MongoDBTools,
     QueryGenerator,
     QueryValidator,
     QueryExecutor,
@@ -18,7 +17,7 @@ __all__ = [
     # Schema Discovery
     'SchemaDiscoverer',
     # MongoDB Tools
-    'EnhancedMongoDBTools', 'MongoDBTools',
+    'EnhancedMongoDBTools',
     'QueryGenerator', 'QueryValidator', 'QueryExecutor',
     # Input Models
     'CollectionListInput', 'SchemaAnalysisInput', 'QueryGenerationInput',

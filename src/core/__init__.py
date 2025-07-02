@@ -11,8 +11,8 @@ from .exceptions import (
     ConfigurationError,
     DataImportError,
     LLMError,
-    ToolCreationError,
-    AgentInitializationError,
+    # ToolCreationError,      # Removed - agent-specific
+    # AgentInitializationError, # Removed - agent-specific
     handle_exceptions
 )
 from .logger import get_logger, TextToMQLLogger, log_function_call, log_performance
@@ -24,8 +24,7 @@ __all__ = [
     # Exceptions
     'TextToMQLError', 'DatabaseConnectionError', 'SchemaDiscoveryError',
     'QueryGenerationError', 'QueryValidationError', 'QueryExecutionError',
-    'ConfigurationError', 'DataImportError', 'LLMError', 'ToolCreationError',
-    'AgentInitializationError', 'handle_exceptions',
+    'ConfigurationError', 'DataImportError', 'LLMError', 'handle_exceptions',
     # Logging
     'get_logger', 'TextToMQLLogger', 'log_function_call', 'log_performance',
     # Caching

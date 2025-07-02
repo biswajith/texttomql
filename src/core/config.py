@@ -37,10 +37,10 @@ class Config:
     REDIS_KEY_PREFIX: str = os.getenv("REDIS_KEY_PREFIX", "texttomql:")
     REDIS_CACHE_TTL: int = int(os.getenv("REDIS_CACHE_TTL", "3600"))  # Cache TTL in seconds
     
-    # LangSmith settings (optional)
-    LANGCHAIN_TRACING_V2: str = os.getenv("LANGCHAIN_TRACING_V2", "false")
-    LANGCHAIN_API_KEY: str = os.getenv("LANGCHAIN_API_KEY", "")
-    LANGCHAIN_PROJECT: str = os.getenv("LANGCHAIN_PROJECT", "text-to-mql")
+    # LangSmith settings (optional) - removed agent-specific settings
+    # LANGCHAIN_TRACING_V2: str = os.getenv("LANGCHAIN_TRACING_V2", "false")
+    # LANGCHAIN_API_KEY: str = os.getenv("LANGCHAIN_API_KEY", "")
+    # LANGCHAIN_PROJECT: str = os.getenv("LANGCHAIN_PROJECT", "text-to-mql")
     
     @classmethod
     def validate(cls) -> bool:

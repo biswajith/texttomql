@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """
-Natural Language Query Testing Script
-====================================
-This script tests natural language to MongoDB query conversion using the bank failures dataset.
+Natural Language Query Testing Script - SIMPLIFIED VERSION
+==========================================================
+
+This script tests natural language to MongoDB query conversion using the 
+simplified text-to-MQL system (no longer using complex agents).
+
+NOTE: This file has been updated as part of the simplification plan.
+The complex TextToMQLAgent has been replaced with SimpleTextToMQL.
 """
 
 import os
@@ -14,25 +19,25 @@ from pymongo.errors import PyMongoError
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
 from src.core.config import config
-from src.agents.text_to_mql_agent import TextToMQLAgent
+from src.core.simple_text_to_mql import SimpleTextToMQL
 from src.core.logger import get_logger
 from src.core.exceptions import TextToMQLError, ConfigurationError
 
 logger = get_logger(__name__)
 
 
-class QueryTester:
-    """Tests natural language queries against the bank failures dataset."""
+class SimplifiedQueryTester:
+    """Tests natural language queries using the simplified text-to-MQL system."""
     
     def __init__(self):
-        """Initialize the query tester."""
-        self.agent = None
-        self.setup_agent()
+        """Initialize the simplified query tester."""
+        self.processor = None
+        self.setup_processor()
     
-    def setup_agent(self):
-        """Set up the text-to-MQL agent."""
-        logger.info("Setting up Text-to-MQL Agent...")
-        print("🤖 Setting up Text-to-MQL Agent...")
+    def setup_processor(self):
+        """Set up the simplified text-to-MQL processor."""
+        logger.info("Setting up Simplified Text-to-MQL Processor...")
+        print("🤖 Setting up Simplified Text-to-MQL Processor...")
         
         # Validate configuration
         try:
@@ -47,22 +52,20 @@ class QueryTester:
             print("- OPENAI_API_KEY: Your OpenAI API key")
             raise
         
-        # Initialize agent with MongoDB's recommended patterns
+        # Initialize simplified processor
         try:
-            print("   Following MongoDB's official patterns from:")
-            print("   https://www.mongodb.com/company/blog/technical/natural-language-agents-mongodb-text-mql-langchain")
+            print("   Using simplified architecture without agent complexity")
             
-            self.agent = TextToMQLAgent(
+            self.processor = SimpleTextToMQL(
                 mongodb_uri=config.MONGODB_URI,
                 database_name=config.DATABASE_NAME,
-                agent_type="react",  # MongoDB's recommended ReAct pattern
-                enable_memory=True   # Conversational capability
+                openai_api_key=config.OPENAI_API_KEY
             )
-            logger.info("Text-to-MQL agent initialized successfully")
-            print("✅ Text-to-MQL agent initialized successfully!")
+            logger.info("Simplified text-to-MQL processor initialized successfully")
+            print("✅ Simplified processor initialized successfully!")
         except Exception as e:
-            logger.error(f"Failed to initialize agent: {e}")
-            print(f"❌ Failed to initialize agent: {e}")
+            logger.error(f"Failed to initialize processor: {e}")
+            print(f"❌ Failed to initialize processor: {e}")
             raise
     
     def check_data_availability(self):
@@ -70,19 +73,24 @@ class QueryTester:
         print("🔍 Checking data availability...")
         
         try:
-            client = MongoClient(config.MONGODB_URI)
-            db = client[config.DATABASE_NAME]
+            db_info = self.processor.get_database_info()
             
-            collections = db.list_collection_names()
+            if "error" in db_info:
+                print(f"❌ Error checking data: {db_info['error']}")
+                return False
+            
+            total_collections = db_info.get("total_collections", 0)
             bank_failures_count = 0
             
-            if "bank_failures" in collections:
-                bank_failures_count = db.bank_failures.count_documents({})
-            
-            client.close()
+            # Look for bank failures in collection stats
+            for col_stat in db_info.get("collection_stats", []):
+                if col_stat["name"] == "bank_failures":
+                    bank_failures_count = col_stat.get("document_count", 0)
+                    break
             
             if bank_failures_count > 0:
                 print(f"✅ Found {bank_failures_count} bank failure records")
+                print(f"📊 Total collections: {total_collections}")
                 return True
             else:
                 print("❌ No bank failures data found!")
@@ -96,36 +104,34 @@ class QueryTester:
             return False
     
     def run_basic_workflow_tests(self):
-        """Test the basic MongoDB workflow queries."""
-        print("\n🎯 Basic MongoDB Workflow Tests")
-        print("Following the 5-step process:")
-        print("1. Discovery → 2. Schema Understanding → 3. Query Generation → 4. Validation → 5. Execution")
+        """Test basic text-to-MQL workflow."""
+        print("\n🎯 Basic Text-to-MQL Workflow Tests")
+        print("Simplified single-turn query processing")
         print("=" * 80)
         
-        # Workflow queries that demonstrate the 5-step process
-        workflow_queries = [
-            "What data do we have? List all collections.",
-            "Analyze the structure of the bank_failures collection",
-            "Show me the 5 most recent bank failures",
-            "Find all bank failures in California",
-            "Group bank failures by state and show count for each state"
+        # Basic workflow queries
+        basic_queries = [
+            "How many bank failures are in the database?",
+            "Show me 3 bank failures",
+            "Find bank failures in Texas",
+            "Count bank failures by state",
+            "Show me the most recent bank failure"
         ]
         
-        # Conversational thread to show memory capability
-        thread_id = "workflow_test"
-        
-        for i, query in enumerate(workflow_queries, 1):
-            print(f"\n🔍 Step {i}: {query}")
+        for i, query in enumerate(basic_queries, 1):
+            print(f"\n🔍 Query {i}: {query}")
             print("-" * 60)
             
             try:
-                logger.debug(f"Executing workflow query: {query}")
-                result = self.agent.query(query, thread_id=thread_id)
+                logger.debug(f"Executing basic query: {query}")
+                result = self.processor.query(query)
                 
                 if result["success"]:
                     logger.debug(f"Query successful: {query}")
-                    print(f"✅ Success (Agent: {result.get('agent_type', 'Unknown')}):")
-                    print(result["response"])
+                    print(f"✅ Success:")
+                    print(f"💬 {result['natural_response']}")
+                    print(f"⚡ Execution time: {result.get('execution_time', 'unknown')}")
+                    print(f"📊 Results: {result.get('result_count', 0)}")
                 else:
                     logger.warning(f"Query failed: {query} - Error: {result['error']}")
                     print(f"❌ Error: {result['error']}")
@@ -137,18 +143,16 @@ class QueryTester:
     def run_advanced_query_tests(self):
         """Test advanced natural language queries."""
         print("\n🚀 Advanced Query Tests")
-        print("Testing complex operations with bank failures data")
+        print("Testing complex operations with simplified architecture")
         print("=" * 60)
         
         advanced_queries = [
-            "What's the distribution of bank failures by region?",
-            "Find bank failures that occurred in the last 5 years", 
-            "Show me banks whose names contain 'National' or 'First'",
-            "Calculate the average number of bank failures per year by state",
-            "Find the state with the most bank failures"
+            "Find all bank failures in California ordered by closing date",
+            "Show me banks that failed in 2023", 
+            "Which state has the most bank failures?",
+            "Find banks with 'First' in their name",
+            "Count bank failures by year"
         ]
-        
-        thread_id = "advanced_test"
         
         for i, query in enumerate(advanced_queries, 1):
             print(f"\n💡 Advanced Query {i}: {query}")
@@ -156,12 +160,14 @@ class QueryTester:
             
             try:
                 logger.debug(f"Executing advanced query: {query}")
-                result = self.agent.query(query, thread_id=thread_id)
+                result = self.processor.query(query)
                 
                 if result["success"]:
                     logger.debug(f"Advanced query successful: {query}")
                     print(f"✅ Success:")
-                    print(result["response"])
+                    print(f"💬 {result['natural_response']}")
+                    print(f"🔍 MongoDB Query: {result.get('mql_query', 'N/A')}")
+                    print(f"⚡ Execution time: {result.get('execution_time', 'unknown')}")
                 else:
                     logger.warning(f"Advanced query failed: {query} - Error: {result['error']}")
                     print(f"❌ Error: {result['error']}")
@@ -183,8 +189,6 @@ class QueryTester:
         print("  - What regions have the most failures?")
         print()
         
-        thread_id = "interactive_session"
-        
         while True:
             try:
                 query = input("🤔 Your question: ").strip()
@@ -197,11 +201,14 @@ class QueryTester:
                     break
                 
                 print("\n🔄 Processing your query...")
-                result = self.agent.query(query, thread_id=thread_id)
+                result = self.processor.query(query)
                 
                 if result["success"]:
                     print(f"\n✅ Answer:")
-                    print(result["response"])
+                    print(f"💬 {result['natural_response']}")
+                    print(f"⚡ Execution time: {result.get('execution_time', 'unknown')}")
+                    if result.get('result_count', 0) > 0:
+                        print(f"📊 Found {result['result_count']} results")
                 else:
                     print(f"\n❌ Error: {result['error']}")
                 
@@ -212,138 +219,143 @@ class QueryTester:
                 break
             except Exception as e:
                 logger.error(f"Error in interactive mode: {e}")
-                print(f"\n❌ Error: {e}")
-                print()
+                print(f"❌ An error occurred: {e}")
     
     def run_performance_tests(self):
-        """Run performance-focused tests."""
+        """Test performance with schema caching."""
         print("\n⚡ Performance Tests")
-        print("Testing query response times and efficiency")
-        print("=" * 50)
+        print("Testing schema caching performance")
+        print("=" * 40)
         
-        performance_queries = [
-            "Count all bank failures",
-            "List unique states with bank failures",
-            "Find the earliest bank failure",
-            "Show failures from 2020 to 2023",
-            "Group failures by year and count"
+        # Test queries to measure performance
+        test_queries = [
+            "Count all bank failures",  # First query (cache miss)
+            "Count all bank failures",  # Second query (cache hit)
+            "Show me 5 bank failures",  # Third query (cache hit)
         ]
         
-        thread_id = "performance_test"
-        
-        for i, query in enumerate(performance_queries, 1):
-            print(f"\n⏱️  Performance Test {i}: {query}")
-            print("-" * 40)
-            
-            import time
-            start_time = time.time()
+        for i, query in enumerate(test_queries, 1):
+            print(f"\n🔍 Performance Test {i}: {query}")
             
             try:
-                result = self.agent.query(query, thread_id=thread_id)
-                end_time = time.time()
-                duration = end_time - start_time
+                result = self.processor.query(query)
                 
                 if result["success"]:
-                    print(f"✅ Success ({duration:.2f}s):")
-                    # Truncate long responses for performance tests
-                    response = result["response"]
-                    if len(response) > 200:
-                        response = response[:200] + "... [truncated]"
-                    print(response)
+                    execution_time = result.get('execution_time', 'unknown')
+                    print(f"✅ Success - Execution time: {execution_time}")
+                    if i > 1:
+                        print("   (Should be faster due to schema caching)")
                 else:
-                    print(f"❌ Error ({duration:.2f}s): {result['error']}")
+                    print(f"❌ Error: {result['error']}")
                     
             except Exception as e:
-                end_time = time.time()
-                duration = end_time - start_time
-                print(f"❌ Exception ({duration:.2f}s): {e}")
+                print(f"❌ Exception: {e}")
+        
+        # Show cache statistics
+        try:
+            cache_stats = self.processor.get_cache_stats()
+            print(f"\n📊 Cache Statistics:")
+            print(f"   Connected: {cache_stats.get('connected', False)}")
+            print(f"   Enabled: {cache_stats.get('enabled', False)}")
+            if cache_stats.get('cached_keys_count'):
+                print(f"   Cached keys: {cache_stats['cached_keys_count']}")
+        except Exception as e:
+            print(f"⚠️  Could not get cache stats: {e}")
     
     def cleanup(self):
         """Clean up resources."""
-        if self.agent:
-            self.agent.close()
+        if self.processor:
+            self.processor.close()
     
     def run_all_tests(self):
-        """Run all query tests."""
-        logger.info("Starting comprehensive query testing")
+        """Run all test scenarios."""
+        print("\n🚀 Running All Simplified Text-to-MQL Tests")
+        print("=" * 60)
         
         try:
+            # Check data availability
             if not self.check_data_availability():
+                print("❌ Cannot run tests without data. Please set up demo data first.")
                 return False
             
+            # Run test suites
             self.run_basic_workflow_tests()
             self.run_advanced_query_tests()
             self.run_performance_tests()
             
-            logger.info("All query tests completed successfully")
-            print("\n🎉 All query tests completed successfully!")
-            print("Your text-to-MQL implementation is working with bank failures data!")
+            print("\n✅ All tests completed!")
+            print("\n💬 To run interactive mode:")
+            print("   python test_queries.py interactive")
+            
             return True
-                
+            
         except Exception as e:
-            logger.error(f"Query testing error: {e}")
-            print(f"\n❌ Query testing error: {e}")
+            logger.error(f"Test suite failed: {e}")
+            print(f"❌ Test suite failed: {e}")
             return False
         finally:
             self.cleanup()
 
 
 def main():
-    """Main function to run query tests."""
-    print("🎯 Text-to-MQL Query Testing Tool")
-    print("=" * 40)
+    """Main entry point for query testing."""
+    import argparse
     
-    if len(sys.argv) > 1:
-        command = sys.argv[1].lower()
-        
-        if command in ['--help', '-h', 'help']:
-            print("\n📋 Available Commands:")
-            print("  all         - Run all automated tests")
-            print("  basic       - Run basic workflow tests only")
-            print("  advanced    - Run advanced query tests only")
-            print("  performance - Run performance tests only")
-            print("  interactive - Start interactive query mode")
-            print("  --help      - Show this help")
-            print("\n💡 Examples:")
-            print("  python test_queries.py all         # Run all tests")
-            print("  python test_queries.py interactive # Chat with your data")
-            return
-    else:
-        command = 'all'  # Default to running all tests
+    parser = argparse.ArgumentParser(description="Test simplified text-to-MQL queries")
+    parser.add_argument(
+        "mode",
+        choices=["all", "basic", "advanced", "interactive", "performance"],
+        default="all",
+        nargs="?",
+        help="Test mode to run"
+    )
+    
+    args = parser.parse_args()
+    
+    # Create tester
+    tester = SimplifiedQueryTester()
     
     try:
-        tester = QueryTester()
-        
-        if command == 'all':
-            tester.run_all_tests()
-            
-        elif command == 'basic':
+        if args.mode == "all":
+            success = tester.run_all_tests()
+        elif args.mode == "basic":
             if tester.check_data_availability():
                 tester.run_basic_workflow_tests()
-            
-        elif command == 'advanced':
+                success = True
+            else:
+                success = False
+        elif args.mode == "advanced":
             if tester.check_data_availability():
                 tester.run_advanced_query_tests()
-                
-        elif command == 'performance':
-            if tester.check_data_availability():
-                tester.run_performance_tests()
-            
-        elif command == 'interactive':
+                success = True
+            else:
+                success = False
+        elif args.mode == "interactive":
             if tester.check_data_availability():
                 tester.run_interactive_mode()
-            
-        else:
-            print(f"❌ Unknown command: {command}")
-            print("Run 'python test_queries.py --help' for available commands")
-            
+                success = True
+            else:
+                success = False
+        elif args.mode == "performance":
+            if tester.check_data_availability():
+                tester.run_performance_tests()
+                success = True
+            else:
+                success = False
+        
+        return 0 if success else 1
+        
     except KeyboardInterrupt:
-        print("\n❌ Testing cancelled by user")
+        print("\n👋 Interrupted by user")
+        return 0
     except Exception as e:
-        logger.error(f"Testing error: {e}")
-        print(f"\n❌ Testing error: {e}")
-        sys.exit(1)
+        logger.error(f"Test runner failed: {e}")
+        print(f"❌ Test runner failed: {e}")
+        return 1
+    finally:
+        tester.cleanup()
 
 
 if __name__ == "__main__":
-    main() 
+    exit_code = main()
+    sys.exit(exit_code) 
