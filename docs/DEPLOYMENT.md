@@ -110,35 +110,25 @@ docker run -d --name text-to-mql-app \
   text-to-mql
 ```
 
-### Option 3: Production Server with Gunicorn
+### Option 3: CLI Application (Current Implementation)
 
-For web service deployment, create a Flask/FastAPI wrapper:
-
-```python
-# app.py
-from flask import Flask, request, jsonify
-from main import TextToMQLAgent
-from src.config import config
-
-app = Flask(__name__)
-agent = TextToMQLAgent(config.MONGODB_URI, config.DATABASE_NAME)
-
-@app.route('/query', methods=['POST'])
-def query():
-    data = request.json
-    result = agent.query(data.get('query', ''))
-    return jsonify(result)
-
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=8000)
-```
-
-Run with Gunicorn:
+The system currently runs as a CLI application with interactive mode:
 
 ```bash
-pip install gunicorn
-gunicorn -w 4 -b 0.0.0.0:8000 app:app
+# Run in interactive mode
+python main.py --mode interactive
+
+# Run in demo mode
+python main.py --mode demo
+
+# Import data
+python main.py --mode import
+
+# Run tests
+python main.py --mode test
 ```
+
+**Note**: Web service deployment with Flask/FastAPI would require additional implementation. The current system is designed for CLI interaction and can be extended to web services as needed.
 
 ## Security Considerations
 
@@ -216,50 +206,54 @@ Configure log rotation:
 
 ### 2. Health Monitoring
 
-Add health check endpoint:
+Health checks are built into the CLI application:
+
+```bash
+# Built-in environment validation
+python main.py --validate
+
+# Check MongoDB connection and configuration
+python main.py --mode test
+```
+
+For automated monitoring, you can create health check scripts:
 
 ```python
-@app.route('/health')
-def health():
+# health_check.py
+from src.core.config import Config
+from pymongo import MongoClient
+
+def check_health():
     try:
-        # Test database connection
-        client = MongoClient(config.MONGODB_URI, serverSelectionTimeoutMS=1000)
+        Config.validate()
+        client = MongoClient(Config.MONGODB_URI, serverSelectionTimeoutMS=1000)
         client.server_info()
         client.close()
-        
-        return jsonify({
-            "status": "healthy",
-            "timestamp": datetime.now().isoformat(),
-            "database": "connected"
-        })
+        return {"status": "healthy", "database": "connected"}
     except Exception as e:
-        return jsonify({
-            "status": "unhealthy",
-            "error": str(e)
-        }), 500
+        return {"status": "unhealthy", "error": str(e)}
 ```
 
 ### 3. Performance Monitoring
 
-Monitor key metrics:
-- Query response times
-- MongoDB connection pool usage
-- OpenAI API call latency
-- Memory usage
-- Error rates
+The system includes built-in performance monitoring:
 
-Example with Prometheus metrics:
+```bash
+# Monitor performance through logs
+tail -f logs/text_to_mql_*.log | grep "completed in"
 
-```python
-from prometheus_client import Counter, Histogram, generate_latest
-
-query_counter = Counter('text_mql_queries_total', 'Total queries')
-query_duration = Histogram('text_mql_query_duration_seconds', 'Query duration')
-
-@app.route('/metrics')
-def metrics():
-    return generate_latest()
+# Built-in performance timing for operations
+grep "Schema discovery" logs/*.log
+grep "Query generation" logs/*.log
+grep "Query execution" logs/*.log
 ```
+
+Key metrics to monitor:
+- Schema discovery times (~1ms cached, ~2-5s uncached)
+- Query response times (typically ~100ms-2s)
+- MongoDB connection status
+- Redis cache hit rates
+- Error rates in logs
 
 ## Backup and Recovery
 

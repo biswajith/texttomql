@@ -80,7 +80,9 @@ class EnhancedMongoDBTools:
         """Initialize MongoDB tools with both official and custom implementations."""
         self.db = database
         self.llm = llm
-        self.schema_discoverer = SchemaDiscoverer(database)
+        # Create client from database for schema discoverer
+        self.client = database.client
+        self.schema_discoverer = SchemaDiscoverer(self.client)
         
         # Try to use official MongoDB toolkit if available
         if MONGODB_TOOLKIT_AVAILABLE and llm:
@@ -124,7 +126,7 @@ class EnhancedMongoDBTools:
         def list_collections(filter_pattern: Optional[str] = None) -> str:
             """List all collections in the MongoDB database."""
             try:
-                collections = self.schema_discoverer.get_all_collections()
+                collections = self.schema_discoverer.get_all_collections(self.db.name)
                 
                 if filter_pattern:
                     pattern = re.compile(filter_pattern, re.IGNORECASE)

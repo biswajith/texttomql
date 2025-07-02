@@ -72,7 +72,7 @@ class TextToMQLAgent:
         )
         
         # Initialize components with LLM for official toolkit integration
-        self.schema_discoverer = SchemaDiscoverer(self.db)
+        self.schema_discoverer = SchemaDiscoverer(self.client)
         self.mongodb_tools = EnhancedMongoDBTools(self.db, self.llm)
         
         # Initialize conversation memory if enabled

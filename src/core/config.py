@@ -28,6 +28,15 @@ class Config:
     QUERY_TIMEOUT: int = int(os.getenv("QUERY_TIMEOUT", "30"))  # seconds
     MAX_RESULTS: int = int(os.getenv("MAX_RESULTS", "50"))
     
+    # Redis cache settings
+    REDIS_HOST: str = os.getenv("REDIS_HOST", "localhost")
+    REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
+    REDIS_DB: int = int(os.getenv("REDIS_DB", "0"))
+    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "")
+    REDIS_ENABLED: bool = os.getenv("REDIS_ENABLED", "true").lower() == "true"
+    REDIS_KEY_PREFIX: str = os.getenv("REDIS_KEY_PREFIX", "texttomql:")
+    REDIS_CACHE_TTL: int = int(os.getenv("REDIS_CACHE_TTL", "3600"))  # Cache TTL in seconds
+    
     # LangSmith settings (optional)
     LANGCHAIN_TRACING_V2: str = os.getenv("LANGCHAIN_TRACING_V2", "false")
     LANGCHAIN_API_KEY: str = os.getenv("LANGCHAIN_API_KEY", "")

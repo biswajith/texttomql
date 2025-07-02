@@ -16,6 +16,7 @@ from .exceptions import (
     handle_exceptions
 )
 from .logger import get_logger, TextToMQLLogger, log_function_call, log_performance
+from .redis_cache import redis_cache, RedisCache
 
 __all__ = [
     # Config
@@ -26,5 +27,7 @@ __all__ = [
     'ConfigurationError', 'DataImportError', 'LLMError', 'ToolCreationError',
     'AgentInitializationError', 'handle_exceptions',
     # Logging
-    'get_logger', 'TextToMQLLogger', 'log_function_call', 'log_performance'
+    'get_logger', 'TextToMQLLogger', 'log_function_call', 'log_performance',
+    # Caching
+    'redis_cache', 'RedisCache'
 ] 

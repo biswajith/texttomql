@@ -81,10 +81,12 @@ python main.py --mode import  # Import data
 python main.py --mode interactive  # Start service
 ```
 
-### 3. Web Service Deployment
+### 3. CLI Application Deployment
 ```bash
-# With gunicorn for production
-gunicorn -w 4 -b 0.0.0.0:8000 app:app
+# Current implementation - CLI interface
+python main.py --mode interactive
+python main.py --mode demo
+python main.py --mode import
 ```
 
 ## 📊 Test Results
