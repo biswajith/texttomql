@@ -57,14 +57,14 @@ class LLMError(TextToMQLError):
     pass
 
 
-class ToolCreationError(TextToMQLError):
-    """Exception raised during tool creation."""
-    pass
-
-
-class AgentInitializationError(TextToMQLError):
-    """Exception raised during agent initialization."""
-    pass
+# Removed agent-specific exceptions as part of simplification
+# class ToolCreationError(TextToMQLError):
+#     """Exception raised during tool creation."""
+#     pass
+# 
+# class AgentInitializationError(TextToMQLError):
+#     """Exception raised during agent initialization."""
+#     pass
 
 
 def handle_exceptions(func):

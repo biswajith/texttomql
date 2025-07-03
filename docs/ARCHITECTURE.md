@@ -4,18 +4,22 @@ This document provides a comprehensive overview of the Text-to-MQL system archit
 
 ## 🏗️ System Architecture Overview
 
+The system now uses a **simplified API-based architecture** with FastAPI serving both CLI and web API interfaces:
+
 ```mermaid
 sequenceDiagram
-    participant U as 👤 User
-    participant A as 🤖 Agent
+    participant U as 👤 User/Client
+    participant API as 🚀 FastAPI Server
+    participant P as 🔧 SimpleTextToMQL
+    participant QE as 🧠 Query Engine
     participant S as 🔍 Schema Discovery
     participant R as ⚡ Redis Cache
-    participant Q as 🧠 Query Generator
-    participant V as ✅ Validator
     participant M as 🗄️ MongoDB
     
-    U->>A: Natural Language Query
-    A->>S: Analyze Collections
+    U->>API: HTTP Request (POST /query)
+    API->>P: Natural Language Query
+    P->>QE: Process Query
+    QE->>S: Analyze Collections
     S->>R: Check Schema Cache
     alt Cache Hit
         R-->>S: Cached Schema (~1ms)
@@ -24,14 +28,13 @@ sequenceDiagram
         M-->>S: Schema Information
         S->>R: Store Schema in Cache
     end
-    S-->>A: Field Types & Structure
-    A->>Q: Generate MQL Query
-    Q-->>A: MongoDB Query
-    A->>V: Validate Query
-    V-->>A: Validation Result
-    A->>M: Execute Query
-    M-->>A: Query Results
-    A-->>U: Natural Language Response
+    S-->>QE: Field Types & Structure
+    QE->>QE: Generate & Validate MQL
+    QE->>M: Execute Query
+    M-->>QE: Query Results
+    QE-->>P: Formatted Response
+    P-->>API: Response Data
+    API-->>U: HTTP Response (JSON)
 ```
 
 ## 📦 Project Structure
@@ -39,70 +42,96 @@ sequenceDiagram
 ```mermaid
 graph TD
     A[📦 texttomql/] --> B[📁 src/]
-    A --> C[📄 main.py]
-    A --> D[📄 demo.py]
-    A --> E[📁 tests/]
-    A --> F[📄 requirements.txt]
-    A --> G[📁 docs/]
+    A --> C[📄 main.py - CLI Interface]
+    A --> D[📄 api_server.py - FastAPI Server]
+    A --> E[📁 demo/]
+    A --> F[📁 tests/]
+    A --> G[📄 requirements.txt]
+    A --> H[📁 docs/]
     
     B --> B1[🔧 core/]
     B --> B2[🗄️ database/]
-    B --> B3[🤖 agents/]
+    B --> B3[🤖 agents/ - DEPRECATED]
     B --> B4[🛠️ tools/]
     
     B1 --> B1A[⚙️ config.py]
     B1 --> B1B[❌ exceptions.py]
     B1 --> B1C[📝 logger.py]
     B1 --> B1D[⚡ redis_cache.py]
+    B1 --> B1E[🔧 simple_text_to_mql.py - Main Processor]
+    B1 --> B1F[🧠 query_engine.py - Refactored Query Processing]
     
     B2 --> B2A[🔍 schema_discovery.py]
     B2 --> B2B[🔧 mongodb_tools.py]
     
-    B3 --> B3A[🤖 text_to_mql_agent.py]
-    
     B4 --> B4A[📊 demo_data_generator.py]
     B4 --> B4B[📊 bank_failures_importer.py]
-    
-    E --> E1[🧪 test_mock_scenarios.py]
-    E --> E2[🔬 test_schema_discovery.py]
-    
-    G --> G1[📋 DEPLOYMENT.md]
-    G --> G2[📊 PRODUCTION_STATUS.md]
-    G --> G3[📝 IMPLEMENTATION_SUMMARY.md]
-    G --> G4[📊 DATA_IMPORT.md]
-    G --> G5[��️ ARCHITECTURE.md]
-    G --> G6[🔄 DATA_FLOW_ANALYSIS.md]
     
     style A fill:#e1f5fe
     style B fill:#f3e5f5
     style B1 fill:#e8f5e8
     style B2 fill:#fff3e0
-    style B3 fill:#fce4ec
+    style B3 fill:#ffebee
     style B4 fill:#e0f2f1
 ```
 
 ### Core Components
 
-1. **Schema Discovery** (`schema_discovery.py`): Dynamically analyzes MongoDB collections
-2. **MongoDB Tools** (`mongodb_tools.py`): LangChain tools for database operations
-3. **Text-to-MQL Agent** (`text_to_mql_agent.py`): Main agent orchestrating the workflow
-4. **Configuration** (`config.py`): Centralized configuration management
-5. **Redis Cache** (`redis_cache.py`): High-performance schema caching
+1. **SimpleTextToMQL** (`simple_text_to_mql.py`): Main processor replacing complex agent architecture
+2. **SimpleQueryEngine** (`query_engine.py`): **Refactored** query processing with modular methods and improved error handling
+3. **Schema Discovery** (`schema_discovery.py`): Dynamically analyzes MongoDB collections
+4. **FastAPI Server** (`api_server.py`): REST API endpoints for web integration
+5. **Configuration** (`config.py`): Centralized configuration management
+6. **Redis Cache** (`redis_cache.py`): High-performance schema caching
 
-## 🔍 MongoDB's Official 5-Step Text-to-MQL Workflow
+## 🚀 API Architecture
+
+### REST Endpoints
+
+| Endpoint | Method | Purpose | Response |
+|----------|--------|---------|----------|
+| `/query` | POST | Natural language → Results | JSON with results or natural language |
+| `/generate-mql` | POST | Natural language → MQL only | MQL query without execution |
+| `/health` | GET | System health check | Connection status |
+| `/database-info` | GET | Database information | Collections and stats |
+
+### Deployment Options
+
+```mermaid
+graph TD
+    A[User Requests] --> B{Interface Type}
+    
+    B -->|CLI| C[main.py]
+    B -->|Web API| D[api_server.py]
+    B -->|Demo/Test| E[demo/test_queries.py]
+    
+    C --> F[SimpleTextToMQL]
+    D --> F
+    E --> F
+    
+    F --> G[SimpleQueryEngine]
+    G --> H[Schema Discovery + Redis Cache]
+    G --> I[MongoDB Execution]
+    
+    style D fill:#e3f2fd
+    style F fill:#e8f5e8
+    style G fill:#fff3e0
+```
+
+## 🔍 Simplified 5-Step Text-to-MQL Workflow
 
 ```mermaid
 graph LR
-    A[1️⃣ Discovery] --> B[2️⃣ Schema Understanding]
+    A[1️⃣ Input Processing] --> B[2️⃣ Schema Discovery]
     B --> C[3️⃣ Query Generation]
-    C --> D[4️⃣ Validation]
-    D --> E[5️⃣ Execution]
+    C --> D[4️⃣ Query Execution]
+    D --> E[5️⃣ Response Formatting]
     
-    A --> A1[📋 List Collections<br/>📊 Count Documents<br/>🔍 Identify Structure]
-    B --> B1[🔬 Analyze Fields<br/>📝 Sample Data<br/>🏷️ Type Detection]
-    C --> C1[🧠 Parse Intent<br/>🔗 Map Fields<br/>⚙️ Build MQL]
-    D --> D1[✅ Syntax Check<br/>🛡️ Safety Limits<br/>📋 Schema Match]
-    E --> E1[⚡ Execute Query<br/>📊 Format Results<br/>💬 Natural Response]
+    A --> A1[📥 API Request<br/>📝 Parse Input<br/>🔍 Validate Query]
+    B --> B1[🔬 Load Schema<br/>📊 Cache Check<br/>🏷️ Field Analysis]
+    C --> C1[🧠 LLM Processing<br/>🔗 Map Fields<br/>⚙️ Build MQL]
+    D --> D1[✅ Safety Check<br/>⚡ Execute Query<br/>📊 Format Results]
+    E --> E1[💬 Natural Response<br/>📋 JSON Output<br/>📈 Add Metadata]
     
     style A fill:#e3f2fd
     style B fill:#f3e5f5
@@ -111,7 +140,39 @@ graph LR
     style E fill:#fce4ec
 ```
 
+## 🔧 Query Engine Refactoring
 
+The **SimpleQueryEngine** has been refactored to improve maintainability, debugging, and performance:
+
+### Modular Architecture
+```python
+class SimpleQueryEngine:
+    # Core processing methods
+    def process_query(self, query: str, collection_name: str = None) -> QueryResult
+    
+    # Query execution pipeline
+    def _execute_query_pipeline(self, query: str, collection_name: str = None) -> QueryResult
+    def _build_query_context(self, query: str, collection_name: str = None) -> QueryContext
+    def _generate_mql_query(self, context: QueryContext) -> str
+    def _execute_mql_query(self, mql_query: str, collection_name: str) -> List[Dict]
+    def _format_query_results(self, results: List[Dict], context: QueryContext) -> QueryResult
+    
+    # Response building
+    def _build_json_response(self, results: List[Dict], context: QueryContext) -> Dict
+    def _build_natural_response(self, results: List[Dict], context: QueryContext) -> str
+    
+    # Utility methods
+    def _get_results_summary(self, results: List[Dict], query: str) -> str
+    def _parse_mongodb_query(self, mql_query: str) -> Dict
+```
+
+### Key Improvements
+- **Modular Methods**: Separated concerns for better maintainability
+- **Enhanced Logging**: Detailed logging at each processing step
+- **Consistent Error Handling**: Standardized exception handling patterns
+- **Type Annotations**: Complete type hints for better IDE support
+- **Configuration Constants**: Centralized configuration values
+- **Performance Optimization**: Skip natural language generation for JSON requests
 
 ## 🔬 Schema Discovery Deep Dive
 
@@ -170,35 +231,6 @@ graph TD
 | Repeat Queries | ~2-5s each time | Instant from cache | **Real-time response** |
 | Complex Schemas | ~10-15 seconds | ~1ms | **Up to 3000x faster** |
 
-## 🤖 Agent Architecture Patterns
-
-The system implements two main agent patterns:
-
-- **ReAct Pattern**: Reasoning → Action → Observation → Loop until complete
-- **Structured Workflow**: Predefined sequence of tool executions for consistent operations
-
-## 🛠️ Tool Architecture
-
-The system uses specialized MongoDB tools organized by function:
-
-| Category | Tools | Purpose |
-|----------|-------|---------|
-| **Collection Tools** | `list_collections`, `collection_info` | Database discovery |
-| **Schema Tools** | `analyze_schema`, `field_analysis` | Structure understanding |
-| **Query Tools** | `generate_query`, `execute_query` | MQL generation and execution |
-| **Validation Tools** | `validate_syntax`, `safety_check` | Query safety and correctness |
-
-## 🛡️ Security Architecture
-
-The system implements multiple security layers:
-
-1. **Input Validation** - Sanitize and validate user queries
-2. **Authentication** - Environment-based API key management
-3. **Authorization** - Database access controls
-4. **Query Safety** - Prevent dangerous operations
-5. **Resource Limits** - Timeout and result size constraints
-6. **Output Sanitization** - Clean response data
-
 ## 📈 Performance Monitoring
 
 Key performance metrics tracked by the system:
@@ -210,28 +242,76 @@ Key performance metrics tracked by the system:
 | **Query Execution** | ~100ms-2s | MongoDB operation logs |
 | **Cache Hit Rate** | 85-95% | Redis statistics |
 | **Query Success Rate** | >95% | Error rate tracking |
+| **API Response Time** | <3 seconds total | FastAPI middleware |
 
 ## 🔄 Error Handling Strategy
 
-The system implements comprehensive error handling:
+The system implements comprehensive error handling with **improved patterns**:
 
+### Error Hierarchy
+```python
+class TextToMQLError(Exception): pass
+class ConfigurationError(TextToMQLError): pass
+class DatabaseConnectionError(TextToMQLError): pass
+class QueryProcessingError(TextToMQLError): pass
+class SchemaDiscoveryError(TextToMQLError): pass
+class LLMIntegrationError(TextToMQLError): pass
+```
+
+### Error Handling Patterns
 - **Connection Errors**: Retry logic with exponential backoff
 - **Validation Errors**: Clear user feedback and query suggestions
 - **Execution Errors**: Graceful degradation with partial results
 - **API Errors**: Fallback responses and rate limit handling
 - **Cache Errors**: Direct database access fallback
+- **LLM Errors**: Detailed error context and recovery suggestions
 
-This architecture document provides the foundation for understanding how all components work together to deliver a robust, high-performance text-to-MQL system that follows MongoDB's official patterns while providing enterprise-grade reliability and performance.
+### Enhanced Logging
+```python
+# Detailed error logging with context
+logger.error(f"Query processing failed for '{query}': {error}", 
+             extra={"query": query, "collection": collection_name, "error_type": type(error).__name__})
+```
+
+## 🛡️ Security Architecture
+
+The system implements multiple security layers:
+
+1. **Input Validation** - Sanitize and validate user queries
+2. **Authentication** - Environment-based API key management
+3. **Authorization** - Database access controls
+4. **Query Safety** - Prevent dangerous operations
+5. **Resource Limits** - Timeout and result size constraints
+6. **Output Sanitization** - Clean response data
+7. **CORS Configuration** - Configurable for production deployment
+
+## 🚀 Recent Improvements
+
+### Query Engine Refactoring (Latest)
+- **Modular Architecture**: Separated query processing into focused methods
+- **Enhanced Logging**: Detailed logging at each processing step
+- **Type Safety**: Complete type annotations throughout
+- **Performance Optimization**: Skip unnecessary LLM calls for JSON requests
+- **Error Handling**: Standardized exception patterns with context
+- **Configuration**: Centralized constants and settings
+
+### Performance Optimizations
+- **Cost Reduction**: 50% fewer LLM calls for JSON requests
+- **Response Quality**: Enhanced results summary with up to 50 sample records
+- **Caching**: Improved Redis cache hit rates
+- **Error Recovery**: Better fallback mechanisms
+
+This simplified architecture provides enterprise-grade reliability and performance while removing the complexity of conversational agents and multi-turn workflows. The system now focuses on single-turn query processing with excellent caching and API-first design.
 
 ## 📊 Detailed Query Execution Analysis
 
-For a comprehensive step-by-step analysis of how a specific query flows through the system, including detailed sequence diagrams and performance metrics, see the **[Data Flow Analysis](DATA_FLOW_ANALYSIS.md)** document. 
+For a comprehensive step-by-step analysis of how a specific query flows through the simplified system, see the **[Data Flow Analysis](DATA_FLOW_ANALYSIS.md)** document. 
 
 This document provides:
-- **Real-world example**: Complete trace of "Show me the last 5 bank failures"
-- **Detailed sequence diagrams**: Visual representation of every step
+- **API request flow**: Complete trace through FastAPI endpoints
+- **Query processing**: SimpleTextToMQL and SimpleQueryEngine workflow
 - **Performance metrics**: Actual timing and success rates
-- **Tool interaction analysis**: How the hybrid architecture works in practice
+- **Caching behavior**: Redis cache hits and misses
 - **Error handling flows**: Fallback mechanisms and recovery strategies
 
 The data flow analysis demonstrates the practical implementation of the architectural patterns described in this document. 

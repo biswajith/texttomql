@@ -21,7 +21,7 @@ except ImportError:
 from .schema_discovery import SchemaDiscoverer
 from ..core.config import config
 from ..core.logger import get_logger, log_performance
-from ..core.exceptions import ToolCreationError, QueryExecutionError, handle_exceptions
+from ..core.exceptions import QueryExecutionError, handle_exceptions
 
 logger = get_logger(__name__)
 
@@ -1555,8 +1555,4 @@ class QueryExecutor:
         }
 
 
-# Legacy class for backward compatibility
-class MongoDBTools(EnhancedMongoDBTools):
-    """Backward compatibility wrapper."""
-    def __init__(self, database: Database):
-        super().__init__(database, llm=None)
+# No legacy compatibility needed - simplified system only uses direct imports

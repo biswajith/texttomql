@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """
-Main application entry point for Text-to-MQL system.
+Simple CLI for Text-to-MQL conversion.
 
-This module provides the main CLI interface for the text-to-MQL system,
-handling configuration, logging setup, and application lifecycle.
+A focused command-line tool that converts natural language queries directly 
+to MongoDB queries without conversation management or complex agent dependencies.
 """
 
 import sys
 import os
 import argparse
+import json
 from pathlib import Path
 
 # Add src to Python path
@@ -16,17 +17,14 @@ src_path = Path(__file__).parent / "src"
 sys.path.insert(0, str(src_path))
 
 from src.core.logger import get_logger, TextToMQLLogger
-from src.core.config import Config
-from src.core.exceptions import TextToMQLError, ConfigurationError, DatabaseConnectionError
-from src.agents.text_to_mql_agent import TextToMQLAgent
-from src.tools.demo_data_generator import DemoDataGenerator
-from pymongo import MongoClient
+from src.core.config import config
+from src.core.exceptions import TextToMQLError, ConfigurationError
+from src.core.simple_text_to_mql import SimpleTextToMQL
 from pymongo.errors import ServerSelectionTimeoutError, ConnectionFailure
 
 
 def setup_logging(log_level: str = "INFO"):
     """Setup application logging."""
-    # Configure the root logger first
     TextToMQLLogger.configure_root_logger(log_level)
     return get_logger(__name__)
 
@@ -36,225 +34,320 @@ def validate_environment():
     logger = get_logger(__name__)
     
     try:
-        # Validate configuration
-        Config.validate()
+        config.validate()
         logger.info("✅ Configuration validation passed")
-        
-        # Test MongoDB connection
-        client = MongoClient(Config.MONGODB_URI, serverSelectionTimeoutMS=5000)
-        client.server_info()
-        logger.info("✅ MongoDB connection successful")
-        client.close()
-        
         return True
         
     except ConfigurationError as e:
         logger.error(f"❌ Configuration error: {e}")
-        return False
-    except (ServerSelectionTimeoutError, ConnectionFailure) as e:
-        logger.error(f"❌ MongoDB connection failed: {e}")
-        return False
-    except Exception as e:
-        logger.error(f"❌ Environment validation failed: {e}")
+        print(f"❌ Configuration error: {e}")
+        print("\nPlease set your environment variables:")
+        print("- MONGODB_URI: Your MongoDB connection string")
+        print("- OPENAI_API_KEY: Your OpenAI API key")
+        print("- DATABASE_NAME: Database name (optional, defaults to 'demo_database')")
         return False
 
 
-def run_demo_mode(args):
-    """Run the system in demo mode."""
-    logger = get_logger(__name__)
+def print_results(result: dict, output_format: str = "human"):
+    """
+    Print query results in the specified format.
     
-    try:
-        logger.info("🎮 Starting demo mode...")
-        
-        # Import and run demo
-        from demo import TextToMQLDemo
-        demo = TextToMQLDemo()
-        demo.run_full_demo()
-        
-        logger.info("✅ Demo completed successfully")
-        return True
-        
-    except Exception as e:
-        logger.error(f"❌ Demo failed: {e}")
-        return False
-
-
-def run_data_import_mode(args):
-    """Run data import mode."""
-    logger = get_logger(__name__)
+    Args:
+        result: Query result dictionary
+        output_format: Output format ("human", "json", "compact")
+    """
     
-    try:
-        logger.info("📊 Starting data import mode...")
-        
-        # Connect to MongoDB
-        client = MongoClient(Config.MONGODB_URI)
-        db = client[Config.DATABASE_NAME]
-        
-        # Initialize data generator
-        generator = DemoDataGenerator(db)
-        
-        if args.bank_failures_only:
-            logger.info("📈 Importing bank failures data only...")
-            generator.load_bank_failures_from_csv()
+    if output_format == "json":
+        # Clean up results for JSON output (handle ObjectId, datetime, etc.)
+        json_result = clean_for_json(result)
+        print(json.dumps(json_result, indent=2, default=str))
+        return
+    
+    if output_format == "compact":
+        if result["success"]:
+            print(f"✅ {result['natural_response']}")
+            print(f"📊 Found {result.get('result_count', 0)} results in {result.get('execution_time', 'unknown')}")
         else:
-            logger.info("🚀 Importing all demo data...")
-            generator.generate_all_demo_data()
+            print(f"❌ Error: {result['error']}")
+        return
+    
+    # Default: human-readable format
+    print("\n" + "="*60)
+    if result["success"]:
+        print("🎯 QUERY RESULTS")
+        print("="*60)
+        print(f"📝 Your Question: {result['query']}")
+        print(f"💬 Answer: {result['natural_response']}")
+        print()
+        print("📊 TECHNICAL DETAILS")
+        print("-"*60)
+        print(f"🗃️  Database: {result['database']}")
+        print(f"📋 Collection: {result['collection']}")
+        print(f"⚡ Execution Time: {result['execution_time']}")
+        print(f"📈 Results Found: {result.get('result_count', 0)}")
+        print(f"🔍 MongoDB Query: {result['mql_query']}")
         
-        # Print summary
-        summary = generator.get_collections_summary()
-        logger.info(f"✅ Data import completed. Database: {summary['database_name']}, Collections: {summary['total_collections']}")
-        
-        client.close()
-        return True
-        
-    except Exception as e:
-        logger.error(f"❌ Data import failed: {e}")
-        return False
+        # Show sample results if available
+        results = result.get('results', [])
+        if results and len(results) > 0:
+            print("\n📋 SAMPLE DATA")
+            print("-"*60)
+            sample_count = min(3, len(results))
+            for i, item in enumerate(results[:sample_count]):
+                print(f"Record {i+1}: {format_document(item)}")
+            
+            if len(results) > sample_count:
+                print(f"... and {len(results) - sample_count} more records")
+    else:
+        print("❌ QUERY FAILED")
+        print("="*60)
+        print(f"📝 Your Question: {result['query']}")
+        print(f"🔴 Error: {result['error']}")
+        print(f"⚡ Execution Time: {result.get('execution_time', 'unknown')}")
+        print(f"🗃️  Database: {result.get('database', 'unknown')}")
+    
+    print("="*60)
 
 
-def run_interactive_mode(args):
-    """Run the system in interactive mode."""
+def clean_for_json(obj):
+    """Clean object for JSON serialization."""
+    if isinstance(obj, dict):
+        return {key: clean_for_json(value) for key, value in obj.items()}
+    elif isinstance(obj, list):
+        return [clean_for_json(item) for item in obj]
+    else:
+        # Convert non-serializable objects to strings
+        try:
+            json.dumps(obj)
+            return obj
+        except (TypeError, ValueError):
+            return str(obj)
+
+
+def format_document(doc: dict, max_fields: int = 5) -> str:
+    """Format a document for display."""
+    if not isinstance(doc, dict):
+        return str(doc)
+    
+    items = []
+    for i, (key, value) in enumerate(doc.items()):
+        if i >= max_fields:
+            items.append("...")
+            break
+        
+        # Format value for display
+        if isinstance(value, str) and len(value) > 50:
+            display_value = value[:47] + "..."
+        else:
+            display_value = str(value)
+        
+        items.append(f"{key}: {display_value}")
+    
+    return "{" + ", ".join(items) + "}"
+
+
+def run_query_mode(args):
+    """Run single query mode."""
     logger = get_logger(__name__)
     
     try:
-        logger.info("🤖 Starting interactive mode...")
-        
-        # Initialize the agent
-        agent = TextToMQLAgent(
-            mongodb_uri=Config.MONGODB_URI,
-            database_name=Config.DATABASE_NAME
+        # Initialize the simplified processor
+        processor = SimpleTextToMQL(
+            mongodb_uri=args.mongodb_uri,
+            database_name=args.database,
+            openai_api_key=args.openai_key
         )
         
-        logger.info("✅ Agent initialized. Type 'exit' or 'quit' to stop.")
-        print("\n" + "="*60)
-        print("🚀 Welcome to Text-to-MQL Interactive Mode!")
-        print("="*60)
-        print("💡 Ask natural language questions about your MongoDB data.")
-        print("📋 Examples:")
-        print("   - 'What collections are available?'")
-        print("   - 'Show me the first 5 users'")
-        print("   - 'Find all bank failures in California'")
-        print("   - 'Count orders by status'")
-        print("⌨️  Type 'exit' or 'quit' to stop.")
-        print("="*60 + "\n")
+        # Process the query
+        result = processor.query(args.query)
         
-        while True:
-            try:
-                # Get user input
-                query = input("🔍 Your question: ").strip()
-                
-                if query.lower() in ['exit', 'quit', 'bye']:
-                    print("👋 Goodbye!")
-                    break
-                
-                if not query:
-                    continue
-                
-                # Process the query
-                print("🤔 Processing your request...")
-                result = agent.query(query)
-                
-                # Display results
-                if result["success"]:
-                    print("✅ Success!")
-                    print(f"📄 Response: {result['response']}")
-                else:
-                    print("❌ Error occurred!")
-                    print(f"🔴 Error: {result['error']}")
-                
-                print("-" * 60)
-                
-            except KeyboardInterrupt:
-                print("\n👋 Goodbye!")
-                break
-            except Exception as e:
-                logger.error(f"Error processing query: {e}")
-                print(f"❌ An error occurred: {e}")
+        # Display results
+        print_results(result, args.format)
+        
+        # Close connections
+        processor.close()
+        
+        return result["success"]
+        
+    except Exception as e:
+        logger.error(f"❌ Query processing failed: {e}")
+        print(f"❌ Error: {e}")
+        return False
+
+
+def run_info_mode(args):
+    """Run database info mode."""
+    logger = get_logger(__name__)
+    
+    try:
+        # Initialize the simplified processor
+        processor = SimpleTextToMQL(
+            mongodb_uri=args.mongodb_uri,
+            database_name=args.database,
+            openai_api_key=args.openai_key
+        )
+        
+        # Get database info
+        db_info = processor.get_database_info()
+        
+        if args.format == "json":
+            print(json.dumps(db_info, indent=2))
+        else:
+            print("\n" + "="*60)
+            print("📊 DATABASE INFORMATION")
+            print("="*60)
+            print(f"🗃️  Database: {db_info['database_name']}")
+            print(f"📋 Total Collections: {db_info['total_collections']}")
+            print(f"🌐 Host: {db_info.get('mongodb_uri_host', 'unknown')}")
+            
+            if "collection_stats" in db_info:
+                print("\n📋 COLLECTIONS")
+                print("-"*60)
+                for col_stat in db_info["collection_stats"]:
+                    if "error" in col_stat:
+                        print(f"  ❌ {col_stat['name']}: {col_stat['error']}")
+                    else:
+                        print(f"  📄 {col_stat['name']}: {col_stat['document_count']} documents")
+        
+        # Close connections
+        processor.close()
         
         return True
         
     except Exception as e:
-        logger.error(f"❌ Interactive mode failed: {e}")
+        logger.error(f"❌ Database info failed: {e}")
+        print(f"❌ Error: {e}")
         return False
 
 
 def run_test_mode(args):
-    """Run the system in test mode."""
+    """Run connection test mode."""
     logger = get_logger(__name__)
     
     try:
-        logger.info("🧪 Running test mode...")
+        # Initialize the simplified processor
+        processor = SimpleTextToMQL(
+            mongodb_uri=args.mongodb_uri,
+            database_name=args.database,
+            openai_api_key=args.openai_key
+        )
         
-        # Run unit tests
-        import unittest
+        # Test connections
+        test_results = processor.test_connection()
         
-        # Discover and run tests
-        test_loader = unittest.TestLoader()
-        test_suite = test_loader.discover('tests', pattern='test_*.py')
-        
-        # Run tests with detailed output
-        runner = unittest.TextTestRunner(verbosity=2)
-        result = runner.run(test_suite)
-        
-        if result.wasSuccessful():
-            logger.info("✅ All tests passed!")
-            return True
+        if args.format == "json":
+            print(json.dumps(test_results, indent=2))
         else:
-            logger.error(f"❌ Tests failed: {len(result.failures)} failures, {len(result.errors)} errors")
-            return False
+            print("\n" + "="*60)
+            print("🔧 CONNECTION TESTS")
+            print("="*60)
             
+            # MongoDB test
+            mongo_result = test_results["mongodb"]
+            if mongo_result["connected"]:
+                print(f"✅ MongoDB: Connected to {mongo_result['database']} "
+                      f"({mongo_result['collections_count']} collections)")
+            else:
+                print(f"❌ MongoDB: {mongo_result['error']}")
+            
+            # OpenAI test
+            openai_result = test_results["openai"]
+            if openai_result["connected"]:
+                print(f"✅ OpenAI: Connected (model: {openai_result['model']})")
+            else:
+                print(f"❌ OpenAI: {openai_result['error']}")
+            
+            # Redis test
+            redis_result = test_results["redis_cache"]
+            if redis_result["connected"]:
+                print(f"✅ Redis Cache: Connected to {redis_result['host']} "
+                      f"({redis_result['cached_keys_count']} cached keys)")
+            elif redis_result.get("enabled", False):
+                print(f"❌ Redis Cache: {redis_result.get('error', 'Connection failed')}")
+            else:
+                print("⚠️  Redis Cache: Disabled")
+        
+        # Close connections
+        processor.close()
+        
+        all_connected = (
+            test_results["mongodb"]["connected"] and 
+            test_results["openai"]["connected"]
+        )
+        
+        return all_connected
+        
     except Exception as e:
-        logger.error(f"❌ Test mode failed: {e}")
+        logger.error(f"❌ Connection test failed: {e}")
+        print(f"❌ Error: {e}")
         return False
 
 
 def main():
-    """Main application entry point."""
-    # Parse command line arguments
+    """Main CLI entry point."""
     parser = argparse.ArgumentParser(
-        description="Text-to-MQL: Convert natural language to MongoDB queries",
+        description="Convert natural language to MongoDB queries",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python main.py --mode interactive          # Start interactive mode
-  python main.py --mode demo                 # Run full demo
-  python main.py --mode import               # Import demo data
-  python main.py --mode import --bank-failures-only  # Import only bank failures
-  python main.py --mode test                 # Run test suite
-  python main.py --validate                  # Validate environment only
+  %(prog)s "Find all bank failures in Texas"
+  %(prog)s "Count users by status" --database myapp
+  %(prog)s "Show me the last 5 orders" --format json
+  %(prog)s --info --database myapp
+  %(prog)s --test
         """
     )
     
+    # Query argument (positional, optional for non-query modes)
     parser.add_argument(
-        "--mode",
-        choices=["interactive", "demo", "import", "test"],
-        default="interactive",
-        help="Application mode to run (default: interactive)"
+        'query', 
+        nargs='?',
+        help='Natural language query to convert to MongoDB'
     )
     
+    # Connection options
     parser.add_argument(
-        "--log-level",
-        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
-        default="INFO",
-        help="Logging level (default: INFO)"
+        '--mongodb-uri',
+        default=None,
+        help='MongoDB connection URI (default: from env MONGODB_URI)'
+    )
+    parser.add_argument(
+        '--database',
+        default=None,
+        help='Database name (default: from env DATABASE_NAME)'
+    )
+    parser.add_argument(
+        '--openai-key',
+        default=None,
+        help='OpenAI API key (default: from env OPENAI_API_KEY)'
     )
     
+    # Output format
     parser.add_argument(
-        "--bank-failures-only",
-        action="store_true",
-        help="Import only bank failures data (for import mode)"
+        '--format',
+        choices=['human', 'json', 'compact'],
+        default='human',
+        help='Output format (default: human)'
     )
     
+    # Mode options
     parser.add_argument(
-        "--validate",
-        action="store_true",
-        help="Validate environment and exit"
+        '--info',
+        action='store_true',
+        help='Show database information instead of processing a query'
+    )
+    parser.add_argument(
+        '--test',
+        action='store_true',
+        help='Test connections (MongoDB, OpenAI, Redis)'
     )
     
+    # Logging options
     parser.add_argument(
-        "--version",
-        action="version",
-        version="Text-to-MQL 1.0.0"
+        '--log-level',
+        choices=['DEBUG', 'INFO', 'WARNING', 'ERROR'],
+        default='INFO',
+        help='Logging level (default: INFO)'
     )
     
     args = parser.parse_args()
@@ -262,50 +355,36 @@ Examples:
     # Setup logging
     logger = setup_logging(args.log_level)
     
+    # Validate environment
+    if not validate_environment():
+        return 1
+    
     try:
-        logger.info("🚀 Starting Text-to-MQL System")
-        logger.info(f"📋 Mode: {args.mode}, Log Level: {args.log_level}")
-        
-        # Validate environment
-        if not validate_environment():
-            logger.error("❌ Environment validation failed. Exiting.")
-            return 1
-        
-        # If just validating, exit here
-        if args.validate:
-            logger.info("✅ Environment validation successful")
-            return 0
-        
-        # Run the appropriate mode
-        success = False
-        
-        if args.mode == "interactive":
-            success = run_interactive_mode(args)
-        elif args.mode == "demo":
-            success = run_demo_mode(args)
-        elif args.mode == "import":
-            success = run_data_import_mode(args)
-        elif args.mode == "test":
+        # Determine mode and run
+        if args.test:
             success = run_test_mode(args)
+        elif args.info:
+            success = run_info_mode(args)
+        elif args.query:
+            success = run_query_mode(args)
         else:
-            logger.error(f"❌ Unknown mode: {args.mode}")
+            print("❌ Error: No query provided. Use --help for usage information.")
+            print("\nQuick examples:")
+            print('  python main.py "Find all bank failures in Texas"')
+            print('  python main.py --info')
+            print('  python main.py --test')
             return 1
         
-        if success:
-            logger.info("✅ Application completed successfully")
-            return 0
-        else:
-            logger.error("❌ Application failed")
-            return 1
-            
+        return 0 if success else 1
+        
     except KeyboardInterrupt:
-        logger.info("👋 Application interrupted by user")
-        return 0
+        print("\n👋 Interrupted by user")
+        return 1
     except Exception as e:
-        logger.error(f"❌ Unexpected error: {e}", exc_info=True)
+        logger.error(f"Unexpected error: {e}")
+        print(f"❌ Unexpected error: {e}")
         return 1
 
 
 if __name__ == "__main__":
-    exit_code = main()
-    sys.exit(exit_code) 
+    sys.exit(main()) 
