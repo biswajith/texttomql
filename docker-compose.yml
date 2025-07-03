@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   mongodb:
-    image: mongo:5.0
+    image: mongo:7
     container_name: text-to-mql-mongodb
     restart: unless-stopped
     environment:
@@ -17,19 +17,35 @@ services:
     networks:
       - text-to-mql-network
 
+  redis:
+    image: redis:7-alpine
+    container_name: text-to-mql-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - text-to-mql-network
+
   text-to-mql:
     build: .
     container_name: text-to-mql-app
     restart: unless-stopped
     environment:
-      - MONGODB_URI=mongodb://textmql_user:user_password@mongodb:27017/text_to_mql_db?authSource=text_to_mql_db
+      - MONGODB_URI=mongodb://admin:secure_password@mongodb:27017/text_to_mql_db?authSource=admin
       - DATABASE_NAME=text_to_mql_db
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_MODEL=gpt-4o-mini
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_ENABLED=true
       - LOG_LEVEL=INFO
       - LOG_TO_FILE=true
       - LOG_TO_CONSOLE=true
       - ENVIRONMENT=production
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
     volumes:
       - ./logs:/app/logs
       - ./download-data.csv:/app/download-data.csv:ro
@@ -37,12 +53,14 @@ services:
       - "8000:8000"
     depends_on:
       - mongodb
+      - redis
     networks:
       - text-to-mql-network
-    command: ["python", "main.py", "--mode", "interactive"]
+    command: ["python", "api_server.py", "--host", "0.0.0.0", "--port", "8000"]
 
 volumes:
   mongodb_data:
+  redis_data:
 
 networks:
   text-to-mql-network:

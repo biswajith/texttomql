@@ -14,6 +14,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y \
     gcc \
     g++ \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy requirements first for better caching
@@ -36,12 +37,12 @@ RUN useradd --create-home --shell /bin/bash app && \
 # Switch to non-root user
 USER app
 
-# Expose port (if running as web service)
+# Expose port for API server
 EXPOSE 8000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD python -c "from src.config import Config; Config.validate()" || exit 1
+    CMD curl -f http://localhost:8000/health || exit 1
 
-# Default command
-CMD ["python", "main.py", "--mode", "interactive"] 
+# Default command (can be overridden in docker-compose)
+CMD ["python", "api_server.py", "--host", "0.0.0.0", "--port", "8000"] 
