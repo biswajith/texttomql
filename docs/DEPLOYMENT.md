@@ -98,7 +98,6 @@ python api_server.py --host 0.0.0.0 --port 8000 --log-level info
 
 #### API Endpoints Available
 - **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
 - **Health Check**: http://localhost:8000/health
 - **Database Info**: http://localhost:8000/database-info
 

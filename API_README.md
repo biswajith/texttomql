@@ -25,7 +25,7 @@ The server will start on `http://localhost:8000` by default.
 
 ### 4. Access API Documentation
 - **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
+
 
 ## 📝 API Endpoints
 

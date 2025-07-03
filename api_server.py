@@ -108,7 +108,7 @@ app = FastAPI(
     description="Convert natural language queries to MongoDB queries and results",
     version="1.0.0",
     docs_url="/docs",
-    redoc_url="/redoc",
+
     lifespan=lifespan
 )
 
@@ -363,7 +363,7 @@ if __name__ == "__main__":
     
     print(f"🚀 Starting Text-to-MQL API server on {args.host}:{args.port}")
     print(f"📚 API Documentation: http://{args.host}:{args.port}/docs")
-    print(f"🔍 Alternative docs: http://{args.host}:{args.port}/redoc")
+
     
     uvicorn.run(
         "api_server:app",

@@ -28,7 +28,6 @@ GET /health          - System health monitoring
 GET /database-info   - Database exploration
 ```
 - ✅ OpenAPI/Swagger documentation at `/docs`
-- ✅ Alternative documentation at `/redoc`
 - ✅ CORS configuration for web integration
 - ✅ Multiple response formats (JSON/natural language)
 - ✅ Proper HTTP status codes and error handling

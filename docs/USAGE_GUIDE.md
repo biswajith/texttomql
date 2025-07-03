@@ -13,7 +13,6 @@ python api_server.py
 
 Access the interactive documentation:
 - **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
 
 ### 2. CLI Interface
 

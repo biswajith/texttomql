@@ -104,7 +104,7 @@ python test_api.py
 
 # Access API documentation
 # Swagger UI: http://localhost:8000/docs
-# ReDoc: http://localhost:8000/redoc
+
 ```
 
 ## 📋 Usage Options
