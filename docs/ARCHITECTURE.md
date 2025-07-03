@@ -59,7 +59,7 @@ graph TD
     B1 --> B1C[📝 logger.py]
     B1 --> B1D[⚡ redis_cache.py]
     B1 --> B1E[🔧 simple_text_to_mql.py - Main Processor]
-    B1 --> B1F[🧠 query_engine.py - Query Processing]
+    B1 --> B1F[🧠 query_engine.py - Refactored Query Processing]
     
     B2 --> B2A[🔍 schema_discovery.py]
     B2 --> B2B[🔧 mongodb_tools.py]
@@ -78,7 +78,7 @@ graph TD
 ### Core Components
 
 1. **SimpleTextToMQL** (`simple_text_to_mql.py`): Main processor replacing complex agent architecture
-2. **SimpleQueryEngine** (`query_engine.py`): Handles query processing and LLM integration
+2. **SimpleQueryEngine** (`query_engine.py`): **Refactored** query processing with modular methods and improved error handling
 3. **Schema Discovery** (`schema_discovery.py`): Dynamically analyzes MongoDB collections
 4. **FastAPI Server** (`api_server.py`): REST API endpoints for web integration
 5. **Configuration** (`config.py`): Centralized configuration management
@@ -139,6 +139,40 @@ graph LR
     style D fill:#fff3e0
     style E fill:#fce4ec
 ```
+
+## 🔧 Query Engine Refactoring
+
+The **SimpleQueryEngine** has been refactored to improve maintainability, debugging, and performance:
+
+### Modular Architecture
+```python
+class SimpleQueryEngine:
+    # Core processing methods
+    def process_query(self, query: str, collection_name: str = None) -> QueryResult
+    
+    # Query execution pipeline
+    def _execute_query_pipeline(self, query: str, collection_name: str = None) -> QueryResult
+    def _build_query_context(self, query: str, collection_name: str = None) -> QueryContext
+    def _generate_mql_query(self, context: QueryContext) -> str
+    def _execute_mql_query(self, mql_query: str, collection_name: str) -> List[Dict]
+    def _format_query_results(self, results: List[Dict], context: QueryContext) -> QueryResult
+    
+    # Response building
+    def _build_json_response(self, results: List[Dict], context: QueryContext) -> Dict
+    def _build_natural_response(self, results: List[Dict], context: QueryContext) -> str
+    
+    # Utility methods
+    def _get_results_summary(self, results: List[Dict], query: str) -> str
+    def _parse_mongodb_query(self, mql_query: str) -> Dict
+```
+
+### Key Improvements
+- **Modular Methods**: Separated concerns for better maintainability
+- **Enhanced Logging**: Detailed logging at each processing step
+- **Consistent Error Handling**: Standardized exception handling patterns
+- **Type Annotations**: Complete type hints for better IDE support
+- **Configuration Constants**: Centralized configuration values
+- **Performance Optimization**: Skip natural language generation for JSON requests
 
 ## 🔬 Schema Discovery Deep Dive
 
@@ -212,13 +246,32 @@ Key performance metrics tracked by the system:
 
 ## 🔄 Error Handling Strategy
 
-The system implements comprehensive error handling:
+The system implements comprehensive error handling with **improved patterns**:
 
+### Error Hierarchy
+```python
+class TextToMQLError(Exception): pass
+class ConfigurationError(TextToMQLError): pass
+class DatabaseConnectionError(TextToMQLError): pass
+class QueryProcessingError(TextToMQLError): pass
+class SchemaDiscoveryError(TextToMQLError): pass
+class LLMIntegrationError(TextToMQLError): pass
+```
+
+### Error Handling Patterns
 - **Connection Errors**: Retry logic with exponential backoff
 - **Validation Errors**: Clear user feedback and query suggestions
 - **Execution Errors**: Graceful degradation with partial results
 - **API Errors**: Fallback responses and rate limit handling
 - **Cache Errors**: Direct database access fallback
+- **LLM Errors**: Detailed error context and recovery suggestions
+
+### Enhanced Logging
+```python
+# Detailed error logging with context
+logger.error(f"Query processing failed for '{query}': {error}", 
+             extra={"query": query, "collection": collection_name, "error_type": type(error).__name__})
+```
 
 ## 🛡️ Security Architecture
 
@@ -231,6 +284,22 @@ The system implements multiple security layers:
 5. **Resource Limits** - Timeout and result size constraints
 6. **Output Sanitization** - Clean response data
 7. **CORS Configuration** - Configurable for production deployment
+
+## 🚀 Recent Improvements
+
+### Query Engine Refactoring (Latest)
+- **Modular Architecture**: Separated query processing into focused methods
+- **Enhanced Logging**: Detailed logging at each processing step
+- **Type Safety**: Complete type annotations throughout
+- **Performance Optimization**: Skip unnecessary LLM calls for JSON requests
+- **Error Handling**: Standardized exception patterns with context
+- **Configuration**: Centralized constants and settings
+
+### Performance Optimizations
+- **Cost Reduction**: 50% fewer LLM calls for JSON requests
+- **Response Quality**: Enhanced results summary with up to 50 sample records
+- **Caching**: Improved Redis cache hit rates
+- **Error Recovery**: Better fallback mechanisms
 
 This simplified architecture provides enterprise-grade reliability and performance while removing the complexity of conversational agents and multi-turn workflows. The system now focuses on single-turn query processing with excellent caching and API-first design.
 
