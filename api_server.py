@@ -219,8 +219,9 @@ async def query_endpoint(request: QueryRequest):
     try:
         logger.info(f"Processing query: {request.natural_language} (type: {request.type})")
         
-        # Process the query
-        result = processor.query(request.natural_language)
+        # Process the query (optimize by skipping natural response generation for JSON type)
+        include_natural_response = request.type != "json"
+        result = processor.query_engine.process_query(request.natural_language, include_natural_response)
         
         if not result["success"]:
             return JSONResponse(
