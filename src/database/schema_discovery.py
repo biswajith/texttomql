@@ -18,10 +18,19 @@ logger = get_logger(__name__)
 class SchemaDiscoverer:
     """
     Discovers and caches MongoDB collection schemas using Redis for persistence.
+    This class provides methods to connect to MongoDB, sample documents from collections,
+    analyze their structure, and store the resulting schema in a Redis cache for
+    efficient retrieval. It handles various BSON types and provides a summary
+    of field types, nullability, and frequency.
     """
     
     def __init__(self, client: MongoClient):
-        """Initialize the schema discoverer with MongoDB client and Redis cache."""
+        """
+        Initializes the SchemaDiscoverer with a MongoDB client and sets up the Redis cache.
+        
+        Args:
+            client: An initialized `pymongo.MongoClient` instance connected to the MongoDB server.
+        """
         self.client = client
         self.cache = RedisCache()
         logger.info("SchemaDiscoverer initialized with Redis cache")
@@ -29,16 +38,23 @@ class SchemaDiscoverer:
     def get_collection_schema(self, db_name: str, collection_name: str, 
                             sample_size: int = 100, force_refresh: bool = False) -> Dict[str, Any]:
         """
-        Get schema for a collection, using Redis cache for persistence.
+        Retrieves the schema for a specified MongoDB collection. This method first attempts
+        to retrieve the schema from a Redis cache. If the schema is not found in the cache
+        (or `force_refresh` is True), it discovers the schema by sampling documents from the
+        MongoDB collection and then caches the result in Redis.
         
         Args:
-            db_name: Database name
-            collection_name: Collection name
-            sample_size: Number of documents to sample for schema discovery
-            force_refresh: Force cache refresh
+            db_name: The name of the database containing the collection.
+            collection_name: The name of the collection for which to retrieve the schema.
+            sample_size: The number of documents to sample from the collection for schema
+                         discovery. Defaults to 100. A larger sample size provides a more
+                         accurate schema but takes longer.
+            force_refresh: If True, bypasses the cache and forces a fresh schema discovery
+                           from the database. Defaults to False.
             
         Returns:
-            Dictionary containing schema information
+            A dictionary containing the discovered or cached schema information for the collection.
+            The schema includes details about fields, their types, nullability, frequency, and sample values.
         """
         cache_key = f"schema:{db_name}:{collection_name}"
         
@@ -62,15 +78,22 @@ class SchemaDiscoverer:
     
     def _discover_schema(self, db_name: str, collection_name: str, sample_size: int) -> Dict[str, Any]:
         """
-        Discover schema by sampling documents from the collection.
+        Discovers the schema of a MongoDB collection by sampling a specified number of documents.
+        This is an internal helper method used by `get_collection_schema`.
         
         Args:
-            db_name: Database name
-            collection_name: Collection name
-            sample_size: Number of documents to sample
+            db_name: The name of the database where the collection resides.
+            collection_name: The name of the collection to discover the schema for.
+            sample_size: The number of documents to sample from the collection. If the collection
+                         has fewer documents than `sample_size`, all documents will be sampled.
             
         Returns:
-            Schema dictionary with field information
+            A dictionary representing the discovered schema, including field analysis,
+            total document count, actual sample size, and discovery timestamp.
+            
+        Raises:
+            SchemaDiscoveryError: If an error occurs during the schema discovery process,
+                                  such as issues with database access or aggregation.
         """
         try:
             db = self.client[db_name]
@@ -117,12 +140,18 @@ class SchemaDiscoverer:
     
     def _analyze_document(self, doc: Dict[str, Any], field_analysis: Dict[str, Dict], prefix: str):
         """
-        Recursively analyze a document to extract field information.
+        Recursively analyzes a single document to extract and accumulate field information.
+        This method traverses nested documents and arrays to identify field paths,
+        determine their types, count null occurrences, and store sample values.
         
         Args:
-            doc: Document to analyze
-            field_analysis: Accumulator for field analysis
-            prefix: Field path prefix for nested documents
+            doc: The document (or sub-document) to analyze.
+            field_analysis: A dictionary accumulating the analysis for all fields encountered so far.
+                            Keys are field paths (e.g., 'address.street'), and values are dictionaries
+                            containing 'types' (set of encountered types), 'null_count', 'total_count',
+                            and 'sample_values'.
+            prefix: A string representing the current field path prefix for nested documents.
+                    Used to construct full field paths (e.g., 'parent_field.current_field').
         """
         for field, value in doc.items():
             field_path = f"{prefix}.{field}" if prefix else field

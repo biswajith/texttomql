@@ -12,7 +12,14 @@ load_dotenv()
 logger = get_logger(__name__)
 
 class Config:
-    """Configuration settings for the text-to-MQL application."""
+    """Configuration settings for the text-to-MQL application.
+    
+    This class loads various application settings from environment variables,
+    providing default values where environment variables are not set. It includes
+    configurations for MongoDB connection, OpenAI API, Redis caching, and general
+    application behavior. It also provides a validation method to ensure critical
+    settings are properly configured before application startup.
+    """
     
     # MongoDB settings
     MONGODB_URI: str = os.getenv("MONGODB_URI", "mongodb://localhost:27017/")
@@ -44,7 +51,20 @@ class Config:
     
     @classmethod
     def validate(cls) -> bool:
-        """Validate that required configuration is present."""
+        """
+        Validates the presence and correctness of critical configuration settings.
+        
+        This class method checks if essential environment variables like `OPENAI_API_KEY`
+        and `MONGODB_URI` are set. It also verifies that numerical configuration values
+        such as `SCHEMA_CACHE_TTL`, `MAX_SAMPLE_SIZE`, `QUERY_TIMEOUT`, and `MAX_RESULTS`
+        are positive integers. If any validation fails, a `ConfigurationError` is raised.
+        
+        Returns:
+            True if all required configurations are present and valid.
+            
+        Raises:
+            ConfigurationError: If any mandatory configuration setting is missing or invalid.
+        """
         logger.info("Validating configuration...")
         
         try:

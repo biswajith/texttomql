@@ -24,6 +24,13 @@ class SimpleQueryEngine:
     """
     Simplified query engine that converts natural language to MongoDB queries
     without complex agent architecture or conversation management.
+
+    This class provides an end-to-end pipeline for processing natural language queries,
+    identifying relevant MongoDB collections, discovering and utilizing schema information,
+    generating appropriate MongoDB Query Language (MQL) queries using an LLM, executing
+    these queries against a MongoDB database, and optionally generating a natural language
+    response summarizing the results. It is designed for straightforward query processing
+    and direct interaction with MongoDB.
     """
     
     # Constants for configuration
@@ -34,12 +41,17 @@ class SimpleQueryEngine:
     
     def __init__(self, mongodb_uri: str, database_name: str, openai_api_key: str = None):
         """
-        Initialize the simple query engine.
+        Initializes the SimpleQueryEngine with MongoDB connection details and an OpenAI API key.
+        
+        This constructor sets up the connection to MongoDB, initializes the Language Model (LLM)
+        for query generation, and instantiates a `SchemaDiscoverer` to work with collection schemas.
+        It ensures that all necessary components are ready for processing natural language queries.
         
         Args:
-            mongodb_uri: MongoDB connection string
-            database_name: Database name to work with
-            openai_api_key: OpenAI API key (optional, uses config if not provided)
+            mongodb_uri: The connection string for the MongoDB instance (e.g., "mongodb://localhost:27017/").
+            database_name: The name of the specific database to interact with (e.g., "bank_data").
+            openai_api_key: An optional OpenAI API key. If not provided, the engine will attempt
+                            to retrieve it from the application's configuration.
         """
         self.mongodb_uri = mongodb_uri
         self.database_name = database_name
@@ -57,7 +69,17 @@ class SimpleQueryEngine:
         logger.info("SimpleQueryEngine initialized successfully")
     
     def _initialize_mongodb(self) -> None:
-        """Initialize MongoDB connection with proper error handling."""
+        """
+        Initializes the connection to the MongoDB database.
+        
+        This private method establishes a connection to the MongoDB server using the provided
+        URI and selects the target database. It includes error handling to catch `PyMongoError`
+        or any other exceptions that may occur during the connection attempt, raising a
+        `DatabaseConnectionError` if the connection fails.
+        
+        Raises:
+            DatabaseConnectionError: If there is an issue connecting to the MongoDB database.
+        """
         try:
             self.client = MongoClient(self.mongodb_uri)
             self.db = self.client[self.database_name]

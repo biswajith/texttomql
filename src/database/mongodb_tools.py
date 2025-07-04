@@ -79,10 +79,31 @@ class QueryExecutionInput(BaseModel):
 
 
 class EnhancedMongoDBTools:
-    """Enhanced MongoDB tools that combine official MongoDB toolkit with schema-agnostic capabilities."""
+    """Enhanced MongoDB tools that combine official MongoDB toolkit with schema-agnostic capabilities.
+    
+    This class provides a comprehensive set of tools for interacting with MongoDB, including
+    listing collections, executing various types of queries (find, aggregate, count), and
+    performing schema analysis. It attempts to leverage the official `langchain-mongodb`
+    toolkit for certain functionalities, falling back to custom implementations if the
+    official toolkit is not available or suitable for a specific operation.
+    """
     
     def __init__(self, database: Database, llm=None):
-        """Initialize MongoDB tools with both official and custom implementations."""
+        """
+        Initializes the EnhancedMongoDBTools with a MongoDB database instance and an optional LLM.
+        
+        This constructor sets up the MongoDB client, initializes the `SchemaDiscoverer`,
+        and attempts to integrate with the official `langchain-mongodb` toolkit if it's
+        available and an LLM is provided. If the official toolkit cannot be used,
+        the class defaults to its custom, enhanced MongoDB tool implementations.
+        
+        Args:
+            database: An initialized `pymongo.database.Database` instance representing the
+                      MongoDB database to interact with.
+            llm: An optional Language Model (LLM) instance, typically from LangChain, used
+                 for functionalities that require natural language processing or generation
+                 (e.g., in conjunction with the official MongoDB toolkit).
+        """
         self.db = database
         self.llm = llm
         # Create client from database for schema discoverer

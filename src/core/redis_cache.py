@@ -14,10 +14,24 @@ logger = get_logger(__name__)
 
 
 class RedisCache:
-    """Redis-based cache manager for schema data."""
+    """Redis-based cache manager for schema data.
+
+    This class provides a thin wrapper around the Redis client to manage caching
+    of schema information. It handles connection, data serialization (JSON),
+    setting/getting/deleting keys with TTL, and clearing cached data based on patterns.
+    It also includes mechanisms to gracefully handle Redis connection errors and
+    provides cache statistics.
+    """
     
     def __init__(self):
-        """Initialize Redis cache manager."""
+        """
+        Initializes the RedisCache manager.
+        
+        This constructor sets up the Redis client connection if caching is enabled
+        in the application configuration (`config.REDIS_ENABLED`). It also defines
+        the key prefix for all cache entries to avoid conflicts with other Redis data.
+        If a connection cannot be established, caching will be gracefully disabled.
+        """
         self.redis_client: Optional[redis.Redis] = None
         self.enabled = config.REDIS_ENABLED
         self.key_prefix = config.REDIS_KEY_PREFIX

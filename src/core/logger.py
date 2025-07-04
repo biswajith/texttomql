@@ -9,7 +9,13 @@ from typing import Optional
 
 
 class TextToMQLLogger:
-    """Centralized logger for the text-to-MQL system."""
+    """Centralized logger for the text-to-MQL system.
+
+    This class manages the creation and configuration of loggers across the application.
+    It supports logging to both console and file, with configurable logging levels
+    and detailed formatting that includes filename, line number, and function name.
+    It also ensures that loggers are cached and reused to prevent duplicate handlers.
+    """
     
     _loggers = {}
     
@@ -21,16 +27,25 @@ class TextToMQLLogger:
         log_to_file: bool = True,
         log_to_console: bool = True
     ) -> logging.Logger:
-        """Get or create a logger with the specified configuration.
+        """
+        Retrieves an existing logger or creates a new one with the specified configuration.
+        
+        This class method is the primary way to obtain a logger instance. It ensures that
+        only one logger instance exists per name, preventing redundant log handlers.
+        Log output can be directed to the console, to a daily rotating file, or both.
+        Error-level messages are also separately logged to a dedicated error file.
         
         Args:
-            name: Logger name (usually __name__)
-            level: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
-            log_to_file: Whether to log to file
-            log_to_console: Whether to log to console
+            name: The name of the logger to retrieve or create (typically `__name__` of the module).
+            level: The minimum logging level to capture (e.g., "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL").
+                   Defaults to "INFO".
+            log_to_file: If True, logs will be written to daily log files in the 'logs' directory.
+                         Defaults to True.
+            log_to_console: If True, logs will be printed to the standard output (console).
+                            Defaults to True.
             
         Returns:
-            Configured logger instance
+            A configured `logging.Logger` instance.
         """
         
         if name in cls._loggers:
