@@ -1,25 +1,20 @@
-"""Database layer components for MongoDB operations."""
+"""Database layer components for MongoDB operations (MCP-only)."""
 
 from .schema_discovery import SchemaDiscoverer
 from .mongodb_tools import (
-    EnhancedMongoDBTools,
-    QueryGenerator,
-    QueryValidator,
-    QueryExecutor,
-    CollectionListInput,
-    SchemaAnalysisInput,
-    QueryGenerationInput,
-    QueryValidationInput,
-    QueryExecutionInput
+    MCPMongoDBTools,
+    MCPQueryGenerator,
+    MCPQueryExecutor,
+    MCPQueryInput,
+    MCPCollectionInput
 )
 
 __all__ = [
     # Schema Discovery
     'SchemaDiscoverer',
-    # MongoDB Tools
-    'EnhancedMongoDBTools',
-    'QueryGenerator', 'QueryValidator', 'QueryExecutor',
-    # Input Models
-    'CollectionListInput', 'SchemaAnalysisInput', 'QueryGenerationInput',
-    'QueryValidationInput', 'QueryExecutionInput'
+    # MCP MongoDB Tools
+    'MCPMongoDBTools',
+    'MCPQueryGenerator', 'MCPQueryExecutor',
+    # MCP Input Models
+    'MCPQueryInput', 'MCPCollectionInput'
 ] 

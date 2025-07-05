@@ -21,7 +21,6 @@ sys.path.insert(0, str(src_path))
 from src.core.logger import get_logger, TextToMQLLogger
 from src.core.config import config
 from src.core.exceptions import TextToMQLError, ConfigurationError
-from src.core.hybrid_text_to_mql import HybridTextToMQL
 from src.core.simple_text_to_mql import SimpleTextToMQL
 from pymongo.errors import ServerSelectionTimeoutError, ConnectionFailure
 
@@ -161,34 +160,14 @@ def run_query_mode(args):
     logger = get_logger(__name__)
     
     try:
-        # Initialize the appropriate processor based on engine choice
-        if args.engine == "legacy":
-            # Use legacy processor only
-            processor = SimpleTextToMQL(
-                mongodb_uri=args.mongodb_uri,
-                database_name=args.database,
-                openai_api_key=args.openai_key
-            )
-            result = processor.query(args.query)
-            result["engine_used"] = "legacy"
-        else:
-            # Use hybrid processor
-            processor = HybridTextToMQL(
-                mongodb_uri=args.mongodb_uri,
-                database_name=args.database,
-                openai_api_key=args.openai_key,
-                use_mcp=(args.engine == "mcp_only")
-            )
-            
-            if args.engine == "mcp_only":
-                # Use MCP only
-                import asyncio
-                result = asyncio.run(processor.query_async(args.query))
-                result["engine_used"] = "mcp_only"
-            else:
-                # Use hybrid (A/B testing)
-                import asyncio
-                result = asyncio.run(processor.query_async(args.query))
+        # Initialize the text-to-MQL processor
+        processor = SimpleTextToMQL(
+            mongodb_uri=args.mongodb_uri,
+            database_name=args.database,
+            openai_api_key=args.openai_key
+        )
+        result = processor.query(args.query)
+        result["engine_used"] = "simple"
         
         # Display results
         print_results(result, args.format)
