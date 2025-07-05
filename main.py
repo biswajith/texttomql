@@ -4,6 +4,8 @@ Simple CLI for Text-to-MQL conversion.
 
 A focused command-line tool that converts natural language queries directly 
 to MongoDB queries without conversation management or complex agent dependencies.
+
+Now supports hybrid MCP and legacy engine with A/B testing capability.
 """
 
 import sys
@@ -19,6 +21,7 @@ sys.path.insert(0, str(src_path))
 from src.core.logger import get_logger, TextToMQLLogger
 from src.core.config import config
 from src.core.exceptions import TextToMQLError, ConfigurationError
+from src.core.hybrid_text_to_mql import HybridTextToMQL
 from src.core.simple_text_to_mql import SimpleTextToMQL
 from pymongo.errors import ServerSelectionTimeoutError, ConnectionFailure
 
@@ -45,6 +48,7 @@ def validate_environment():
         print("- MONGODB_URI: Your MongoDB connection string")
         print("- OPENAI_API_KEY: Your OpenAI API key")
         print("- DATABASE_NAME: Database name (optional, defaults to 'demo_database')")
+        print("- MCP_ENABLED: Enable MCP integration (optional, defaults to 'false')")
         return False
 
 
@@ -67,6 +71,8 @@ def print_results(result: dict, output_format: str = "human"):
         if result["success"]:
             print(f"✅ {result['natural_response']}")
             print(f"📊 Found {result.get('result_count', 0)} results in {result.get('execution_time', 'unknown')}")
+            if "engine_used" in result:
+                print(f"🔧 Engine: {result['engine_used']}")
         else:
             print(f"❌ Error: {result['error']}")
         return
@@ -86,6 +92,8 @@ def print_results(result: dict, output_format: str = "human"):
         print(f"⚡ Execution Time: {result['execution_time']}")
         print(f"📈 Results Found: {result.get('result_count', 0)}")
         print(f"🔍 MongoDB Query: {result['mql_query']}")
+        if "engine_used" in result:
+            print(f"🔧 Engine Used: {result['engine_used']}")
         
         # Show sample results if available
         results = result.get('results', [])
@@ -105,6 +113,8 @@ def print_results(result: dict, output_format: str = "human"):
         print(f"🔴 Error: {result['error']}")
         print(f"⚡ Execution Time: {result.get('execution_time', 'unknown')}")
         print(f"🗃️  Database: {result.get('database', 'unknown')}")
+        if "engine_used" in result:
+            print(f"🔧 Engine Used: {result['engine_used']}")
     
     print("="*60)
 
@@ -151,21 +161,43 @@ def run_query_mode(args):
     logger = get_logger(__name__)
     
     try:
-        # Initialize the simplified processor
-        processor = SimpleTextToMQL(
-            mongodb_uri=args.mongodb_uri,
-            database_name=args.database,
-            openai_api_key=args.openai_key
-        )
-        
-        # Process the query
-        result = processor.query(args.query)
+        # Initialize the appropriate processor based on engine choice
+        if args.engine == "legacy":
+            # Use legacy processor only
+            processor = SimpleTextToMQL(
+                mongodb_uri=args.mongodb_uri,
+                database_name=args.database,
+                openai_api_key=args.openai_key
+            )
+            result = processor.query(args.query)
+            result["engine_used"] = "legacy"
+        else:
+            # Use hybrid processor
+            processor = HybridTextToMQL(
+                mongodb_uri=args.mongodb_uri,
+                database_name=args.database,
+                openai_api_key=args.openai_key,
+                use_mcp=(args.engine == "mcp_only")
+            )
+            
+            if args.engine == "mcp_only":
+                # Use MCP only
+                import asyncio
+                result = asyncio.run(processor.query_async(args.query))
+                result["engine_used"] = "mcp_only"
+            else:
+                # Use hybrid (A/B testing)
+                import asyncio
+                result = asyncio.run(processor.query_async(args.query))
         
         # Display results
         print_results(result, args.format)
         
         # Close connections
-        processor.close()
+        if hasattr(processor, 'close_sync'):
+            processor.close_sync()
+        else:
+            processor.close()
         
         return result["success"]
         
@@ -180,8 +212,8 @@ def run_info_mode(args):
     logger = get_logger(__name__)
     
     try:
-        # Initialize the simplified processor
-        processor = SimpleTextToMQL(
+        # Initialize the hybrid processor for database info
+        processor = HybridTextToMQL(
             mongodb_uri=args.mongodb_uri,
             database_name=args.database,
             openai_api_key=args.openai_key
@@ -198,19 +230,25 @@ def run_info_mode(args):
             print("="*60)
             print(f"🗃️  Database: {db_info['database_name']}")
             print(f"📋 Total Collections: {db_info['total_collections']}")
-            print(f"🌐 Host: {db_info.get('mongodb_uri_host', 'unknown')}")
+            print(f"🔧 MCP Enabled: {db_info.get('mcp_enabled', 'Unknown')}")
             
-            if "collection_stats" in db_info:
-                print("\n📋 COLLECTIONS")
-                print("-"*60)
-                for col_stat in db_info["collection_stats"]:
-                    if "error" in col_stat:
-                        print(f"  ❌ {col_stat['name']}: {col_stat['error']}")
+            if 'collections' in db_info:
+                print(f"\n📋 Collections:")
+                for collection in db_info['collections'][:10]:  # Show first 10
+                    print(f"  - {collection}")
+                if len(db_info['collections']) > 10:
+                    print(f"  ... and {len(db_info['collections']) - 10} more")
+            
+            if 'collection_stats' in db_info:
+                print(f"\n📊 Collection Statistics:")
+                for stat in db_info['collection_stats']:
+                    if 'error' in stat:
+                        print(f"  - {stat['name']}: Error - {stat['error']}")
                     else:
-                        print(f"  📄 {col_stat['name']}: {col_stat['document_count']} documents")
+                        print(f"  - {stat['name']}: {stat['document_count']} documents")
         
         # Close connections
-        processor.close()
+        processor.close_sync()
         
         return True
         
@@ -220,60 +258,93 @@ def run_info_mode(args):
         return False
 
 
+def run_stats_mode(args):
+    """Run engine statistics mode."""
+    logger = get_logger(__name__)
+    
+    try:
+        # Initialize the hybrid processor
+        processor = HybridTextToMQL(
+            mongodb_uri=args.mongodb_uri,
+            database_name=args.database,
+            openai_api_key=args.openai_key
+        )
+        
+        # Get engine stats
+        stats = processor.get_engine_stats()
+        
+        if args.format == "json":
+            print(json.dumps(stats, indent=2))
+        else:
+            print("\n" + "="*60)
+            print("🔧 ENGINE STATISTICS")
+            print("="*60)
+            print(f"🔧 MCP Enabled: {stats['mcp_enabled']}")
+            print(f"📊 A/B Testing Ratio: {stats['ab_testing_ratio']}")
+            print(f"🔄 Fallback Enabled: {stats['fallback_enabled']}")
+            print(f"🔧 Legacy Engine Available: {stats['legacy_engine_available']}")
+            print(f"🔧 MCP Adapter Available: {stats['mcp_adapter_available']}")
+        
+        # Close connections
+        processor.close_sync()
+        
+        return True
+        
+    except Exception as e:
+        logger.error(f"❌ Engine stats failed: {e}")
+        print(f"❌ Error: {e}")
+        return False
+
+
 def run_test_mode(args):
     """Run connection test mode."""
     logger = get_logger(__name__)
     
     try:
-        # Initialize the simplified processor
-        processor = SimpleTextToMQL(
+        # Initialize the hybrid processor
+        processor = HybridTextToMQL(
             mongodb_uri=args.mongodb_uri,
             database_name=args.database,
             openai_api_key=args.openai_key
         )
         
         # Test connections
-        test_results = processor.test_connection()
+        test_result = processor.test_connection()
         
         if args.format == "json":
-            print(json.dumps(test_results, indent=2))
+            print(json.dumps(test_result, indent=2))
         else:
             print("\n" + "="*60)
-            print("🔧 CONNECTION TESTS")
+            print("🔍 CONNECTION TEST RESULTS")
             print("="*60)
             
-            # MongoDB test
-            mongo_result = test_results["mongodb"]
-            if mongo_result["connected"]:
-                print(f"✅ MongoDB: Connected to {mongo_result['database']} "
-                      f"({mongo_result['collections_count']} collections)")
-            else:
-                print(f"❌ MongoDB: {mongo_result['error']}")
+            all_connected = True
+            for service, result in test_result.items():
+                if isinstance(result, dict):
+                    status = "✅" if result.get("connected", False) else "❌"
+                    print(f"{status} {service.upper()}")
+                    
+                    if not result.get("connected", False):
+                        all_connected = False
+                        if "error" in result:
+                            print(f"    Error: {result['error']}")
+                    else:
+                        # Show additional info for connected services
+                        if service == "mongodb" and "collections_count" in result:
+                            print(f"    Collections: {result['collections_count']}")
+                        elif service == "openai" and "model" in result:
+                            print(f"    Model: {result['model']}")
+                        elif service == "mcp" and "connected" in result:
+                            print(f"    Status: {result['connected']}")
             
-            # OpenAI test
-            openai_result = test_results["openai"]
-            if openai_result["connected"]:
-                print(f"✅ OpenAI: Connected (model: {openai_result['model']})")
+            print("\n" + "="*60)
+            if all_connected:
+                print("🎉 All connections successful!")
             else:
-                print(f"❌ OpenAI: {openai_result['error']}")
-            
-            # Redis test
-            redis_result = test_results["redis_cache"]
-            if redis_result["connected"]:
-                print(f"✅ Redis Cache: Connected to {redis_result['host']} "
-                      f"({redis_result['cached_keys_count']} cached keys)")
-            elif redis_result.get("enabled", False):
-                print(f"❌ Redis Cache: {redis_result.get('error', 'Connection failed')}")
-            else:
-                print("⚠️  Redis Cache: Disabled")
+                print("⚠️  Some connections failed. Check configuration.")
         
         # Close connections
-        processor.close()
-        
-        all_connected = (
-            test_results["mongodb"]["connected"] and 
-            test_results["openai"]["connected"]
-        )
+        processor.close_sync()
         
         return all_connected
         
@@ -286,102 +357,84 @@ def run_test_mode(args):
 def main():
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
-        description="Convert natural language to MongoDB queries",
+        description="Text-to-MQL CLI - Convert natural language to MongoDB queries",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s "Find all bank failures in Texas"
-  %(prog)s "Count users by status" --database myapp
-  %(prog)s "Show me the last 5 orders" --format json
-  %(prog)s --info --database myapp
-  %(prog)s --test
+  python main.py query "Find all bank failures in Texas"
+  python main.py query "Show me the latest 5 bank failures" --format json
+  python main.py query "Count total bank failures" --engine legacy
+  python main.py query "Find banks in California" --engine mcp_only
+  python main.py info
+  python main.py stats
+  python main.py test
         """
     )
     
-    # Query argument (positional, optional for non-query modes)
-    parser.add_argument(
-        'query', 
-        nargs='?',
-        help='Natural language query to convert to MongoDB'
-    )
+    # Global options
+    parser.add_argument("--mongodb-uri", default=config.MONGODB_URI,
+                       help="MongoDB connection string")
+    parser.add_argument("--database", default=config.DATABASE_NAME,
+                       help="Database name")
+    parser.add_argument("--openai-key", default=config.OPENAI_API_KEY,
+                       help="OpenAI API key")
+    parser.add_argument("--format", choices=["human", "json", "compact"],
+                       default="human", help="Output format")
+    parser.add_argument("--log-level", choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+                       default="INFO", help="Logging level")
     
-    # Connection options
-    parser.add_argument(
-        '--mongodb-uri',
-        default=None,
-        help='MongoDB connection URI (default: from env MONGODB_URI)'
-    )
-    parser.add_argument(
-        '--database',
-        default=None,
-        help='Database name (default: from env DATABASE_NAME)'
-    )
-    parser.add_argument(
-        '--openai-key',
-        default=None,
-        help='OpenAI API key (default: from env OPENAI_API_KEY)'
-    )
+    # Subcommands
+    subparsers = parser.add_subparsers(dest="command", help="Available commands")
     
-    # Output format
-    parser.add_argument(
-        '--format',
-        choices=['human', 'json', 'compact'],
-        default='human',
-        help='Output format (default: human)'
-    )
+    # Query command
+    query_parser = subparsers.add_parser("query", help="Process a natural language query")
+    query_parser.add_argument("query", help="Natural language query")
+    query_parser.add_argument("--engine", choices=["hybrid", "legacy", "mcp_only"],
+                             default="hybrid", help="Engine to use")
     
-    # Mode options
-    parser.add_argument(
-        '--info',
-        action='store_true',
-        help='Show database information instead of processing a query'
-    )
-    parser.add_argument(
-        '--test',
-        action='store_true',
-        help='Test connections (MongoDB, OpenAI, Redis)'
-    )
+    # Info command
+    info_parser = subparsers.add_parser("info", help="Show database information")
     
-    # Logging options
-    parser.add_argument(
-        '--log-level',
-        choices=['DEBUG', 'INFO', 'WARNING', 'ERROR'],
-        default='INFO',
-        help='Logging level (default: INFO)'
-    )
+    # Stats command
+    stats_parser = subparsers.add_parser("stats", help="Show engine statistics")
+    
+    # Test command
+    test_parser = subparsers.add_parser("test", help="Test connections")
     
     args = parser.parse_args()
     
+    if not args.command:
+        parser.print_help()
+        return 1
+    
     # Setup logging
-    logger = setup_logging(args.log_level)
+    setup_logging(args.log_level)
     
     # Validate environment
     if not validate_environment():
         return 1
     
+    # Execute command
     try:
-        # Determine mode and run
-        if args.test:
-            success = run_test_mode(args)
-        elif args.info:
-            success = run_info_mode(args)
-        elif args.query:
+        if args.command == "query":
             success = run_query_mode(args)
+        elif args.command == "info":
+            success = run_info_mode(args)
+        elif args.command == "stats":
+            success = run_stats_mode(args)
+        elif args.command == "test":
+            success = run_test_mode(args)
         else:
-            print("❌ Error: No query provided. Use --help for usage information.")
-            print("\nQuick examples:")
-            print('  python main.py "Find all bank failures in Texas"')
-            print('  python main.py --info')
-            print('  python main.py --test')
+            print(f"❌ Unknown command: {args.command}")
             return 1
         
         return 0 if success else 1
         
     except KeyboardInterrupt:
-        print("\n👋 Interrupted by user")
+        print("\n⚠️  Operation cancelled by user")
         return 1
     except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+        logger.error(f"❌ Unexpected error: {e}")
         print(f"❌ Unexpected error: {e}")
         return 1
 

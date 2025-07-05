@@ -5,6 +5,8 @@ FastAPI server for Text-to-MQL conversion APIs.
 Provides two APIs:
 1. /query - Natural language to results with format options (nl/json)
 2. /generate-mql - Natural language to MQL query only
+
+Now supports hybrid MCP and legacy engine with A/B testing capability.
 """
 
 import sys
@@ -25,6 +27,7 @@ from pydantic import BaseModel, Field
 from contextlib import asynccontextmanager
 import uvicorn
 
+from src.core.hybrid_text_to_mql import HybridTextToMQL
 from src.core.simple_text_to_mql import SimpleTextToMQL
 from src.core.logger import get_logger, TextToMQLLogger
 from src.core.config import config
@@ -35,8 +38,9 @@ from src.core.exceptions import TextToMQLError, ConfigurationError
 TextToMQLLogger.configure_root_logger("INFO")
 logger = get_logger(__name__)
 
-# Global processor instance
-processor: Optional[SimpleTextToMQL] = None
+# Global processor instances
+hybrid_processor: Optional[HybridTextToMQL] = None
+legacy_processor: Optional[SimpleTextToMQL] = None
 
 
 def clean_for_json(obj):
@@ -57,26 +61,33 @@ def clean_for_json(obj):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application lifespan events."""
-    global processor
+    global hybrid_processor, legacy_processor
     
     # Startup
     try:
         # Validate configuration
         config.validate()
         
-        # Initialize processor
-        processor = SimpleTextToMQL()
+        # Initialize hybrid processor (supports both MCP and legacy)
+        hybrid_processor = HybridTextToMQL()
+        
+        # Initialize legacy processor for fallback
+        legacy_processor = SimpleTextToMQL()
         
         # Test connections
-        test_result = processor.test_connection()
+        test_result = hybrid_processor.test_connection()
         
-        if not all(conn["connected"] for conn in test_result.values()):
+        if not all(conn["connected"] for conn in test_result.values() if isinstance(conn, dict) and "connected" in conn):
             logger.error("Some connections failed during startup")
             for service, result in test_result.items():
-                if not result["connected"]:
+                if isinstance(result, dict) and not result.get("connected", True):
                     logger.error(f"{service}: {result.get('error', 'Unknown error')}")
         else:
             logger.info("✅ All connections successful - API server ready")
+            
+        # Log engine configuration
+        engine_stats = hybrid_processor.get_engine_stats()
+        logger.info(f"Engine configuration: MCP={engine_stats['mcp_enabled']}, A/B ratio={engine_stats['ab_testing_ratio']}")
             
     except ConfigurationError as e:
         logger.error(f"❌ Configuration error during startup: {e}")
@@ -94,19 +105,26 @@ async def lifespan(app: FastAPI):
     yield
     
     # Shutdown
-    if processor:
+    if hybrid_processor:
         try:
-            processor.close()
-            logger.info("✅ Processor connections closed")
+            hybrid_processor.close_sync()
+            logger.info("✅ Hybrid processor connections closed")
         except Exception as e:
-            logger.error(f"Error during shutdown: {e}")
+            logger.error(f"Error during hybrid processor shutdown: {e}")
+    
+    if legacy_processor:
+        try:
+            legacy_processor.close()
+            logger.info("✅ Legacy processor connections closed")
+        except Exception as e:
+            logger.error(f"Error during legacy processor shutdown: {e}")
 
 
 # Initialize FastAPI app
 app = FastAPI(
     title="Text-to-MQL API",
-    description="Convert natural language queries to MongoDB queries and results",
-    version="1.0.0",
+    description="Convert natural language queries to MongoDB queries and results with hybrid MCP/legacy support",
+    version="2.0.0",
     docs_url="/docs",
 
     lifespan=lifespan
@@ -127,11 +145,13 @@ class QueryRequest(BaseModel):
     """Request model for /query endpoint."""
     natural_language: str = Field(..., description="Natural language query", min_length=1)
     type: Literal["nl", "json"] = Field(default="nl", description="Response type: 'nl' for natural language, 'json' for JSON results")
+    engine: Literal["hybrid", "legacy", "mcp_only"] = Field(default="hybrid", description="Engine to use: 'hybrid' for A/B testing, 'legacy' for legacy only, 'mcp_only' for MCP only")
 
 
 class MQLRequest(BaseModel):
     """Request model for /generate-mql endpoint."""
     natural_language: str = Field(..., description="Natural language query", min_length=1)
+    engine: Literal["hybrid", "legacy", "mcp_only"] = Field(default="hybrid", description="Engine to use")
 
 
 class QueryResponse(BaseModel):
@@ -144,6 +164,7 @@ class QueryResponse(BaseModel):
     execution_time: str
     result_count: Optional[int] = None
     mql_query: str
+    engine_used: Optional[str] = None
 
 
 class QueryJSONResponse(BaseModel):
@@ -156,6 +177,7 @@ class QueryJSONResponse(BaseModel):
     result_count: Optional[int] = None
     mql_query: str
     results: List[Dict[str, Any]]
+    engine_used: Optional[str] = None
 
 
 class MQLResponse(BaseModel):
@@ -166,6 +188,7 @@ class MQLResponse(BaseModel):
     database: str
     collection: Optional[str] = None
     execution_time: str
+    engine_used: Optional[str] = None
 
 
 class ErrorResponse(BaseModel):
@@ -174,24 +197,22 @@ class ErrorResponse(BaseModel):
     error: str
     query: Optional[str] = None
     database: Optional[str] = None
-
-
-
+    engine_used: Optional[str] = None
 
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    if not processor:
+    if not hybrid_processor:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Service not initialized"
         )
     
     try:
-        test_result = processor.test_connection()
+        test_result = hybrid_processor.test_connection()
         return {
-            "status": "healthy" if all(conn["connected"] for conn in test_result.values()) else "degraded",
+            "status": "healthy" if all(conn.get("connected", False) for conn in test_result.values() if isinstance(conn, dict) and "connected" in conn) else "degraded",
             "connections": test_result,
             "timestamp": time.time()
         }
@@ -205,170 +226,223 @@ async def health_check():
 @app.post("/query")
 async def query_endpoint(request: QueryRequest):
     """
-    API 1: Convert natural language to MongoDB results.
+    Convert natural language to MongoDB query results.
     
-    - type='nl': Returns natural language response with query metadata
-    - type='json': Returns MongoDB query results in JSON format
+    Supports hybrid engine with A/B testing between MCP and legacy implementations.
     """
-    if not processor:
+    if not hybrid_processor:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Service not initialized"
         )
     
     try:
-        logger.info(f"Processing query: {request.natural_language} (type: {request.type})")
+        # Determine which engine to use based on request
+        if request.engine == "legacy":
+            # Use legacy processor only
+            result = legacy_processor.query(request.natural_language)
+            result["engine_used"] = "legacy"
+        elif request.engine == "mcp_only":
+            # Use MCP only (if available)
+            if config.MCP_ENABLED:
+                result = await hybrid_processor.query_async(request.natural_language)
+                result["engine_used"] = "mcp_only"
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="MCP is not enabled in configuration"
+                )
+        else:
+            # Use hybrid engine (default)
+            result = await hybrid_processor.query_async(request.natural_language)
         
-        # Process the query (optimize by skipping natural response generation for JSON type)
-        include_natural_response = request.type != "json"
-        result = processor.query_engine.process_query(request.natural_language, include_natural_response)
-        
-        if not result["success"]:
-            return JSONResponse(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                content=ErrorResponse(
-                    error=result["error"],
-                    query=request.natural_language,
-                    database=result.get("database")
-                ).dict()
-            )
-        
-        # Return based on requested type
+        # Handle response format
         if request.type == "json":
-            # Return MongoDB results in JSON format
-            try:
-                # Clean results for JSON serialization (handle ObjectId, datetime, etc.)
-                clean_results = clean_for_json(result.get("results", []))
-                
-                response_data = QueryJSONResponse(
+            # Return JSON results
+            if result["success"]:
+                return QueryJSONResponse(
                     success=True,
-                    query=request.natural_language,
+                    query=result["query"],
                     database=result["database"],
                     collection=result.get("collection"),
                     execution_time=result["execution_time"],
-                    result_count=result.get("result_count", 0),
+                    result_count=result.get("result_count"),
                     mql_query=result["mql_query"],
-                    results=clean_results
+                    results=result.get("results", []),
+                    engine_used=result.get("engine_used")
                 )
-                logger.debug(f"JSON response created successfully")
-                return response_data
-            except Exception as pydantic_error:
-                logger.error(f"Pydantic validation error: {pydantic_error}")
-                logger.error(f"Result data: {result}")
-                raise
+            else:
+                return ErrorResponse(
+                    error=result["error"],
+                    query=result["query"],
+                    database=result.get("database"),
+                    engine_used=result.get("engine_used")
+                )
         else:
             # Return natural language response
-            return QueryResponse(
-                success=True,
-                query=request.natural_language,
-                natural_response=result["natural_response"],
-                database=result["database"],
-                collection=result.get("collection"),
-                execution_time=result["execution_time"],
-                result_count=result.get("result_count"),
-                mql_query=result["mql_query"]
-            )
-            
+            if result["success"]:
+                return QueryResponse(
+                    success=True,
+                    query=result["query"],
+                    natural_response=result.get("natural_response", "No natural response available"),
+                    database=result["database"],
+                    collection=result.get("collection"),
+                    execution_time=result["execution_time"],
+                    result_count=result.get("result_count"),
+                    mql_query=result["mql_query"],
+                    engine_used=result.get("engine_used")
+                )
+            else:
+                return ErrorResponse(
+                    error=result["error"],
+                    query=result["query"],
+                    database=result.get("database"),
+                    engine_used=result.get("engine_used")
+                )
+                
     except Exception as e:
-        logger.error(f"Query endpoint error: {e}")
-        return JSONResponse(
+        logger.error(f"Query processing failed: {e}")
+        raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content=ErrorResponse(
-                error=f"Internal server error: {str(e)}",
-                query=request.natural_language
-            ).dict()
+            detail=f"Query processing failed: {str(e)}"
         )
 
 
 @app.post("/generate-mql")
 async def generate_mql_endpoint(request: MQLRequest):
     """
-    API 2: Convert natural language to MQL query only (no execution).
+    Convert natural language to MQL query only.
     
-    Returns the generated MongoDB query without executing it.
+    Supports hybrid engine with A/B testing between MCP and legacy implementations.
     """
-    if not processor:
+    if not hybrid_processor:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Service not initialized"
         )
     
     try:
-        logger.info(f"Generating MQL for: {request.natural_language}")
+        # Determine which engine to use based on request
+        if request.engine == "legacy":
+            # Use legacy processor only
+            result = legacy_processor.query(request.natural_language)
+            result["engine_used"] = "legacy"
+        elif request.engine == "mcp_only":
+            # Use MCP only (if available)
+            if config.MCP_ENABLED:
+                result = await hybrid_processor.query_async(request.natural_language)
+                result["engine_used"] = "mcp_only"
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="MCP is not enabled in configuration"
+                )
+        else:
+            # Use hybrid engine (default)
+            result = await hybrid_processor.query_async(request.natural_language)
         
-        # We need to modify the query engine to just generate MQL without execution
-        # For now, we'll use the existing process_query but extract just the MQL
-        result = processor.query_engine.generate_mql_only(request.natural_language)
-        
-        if not result["success"]:
-            return JSONResponse(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                content=ErrorResponse(
-                    error=result["error"],
-                    query=request.natural_language,
-                    database=result.get("database")
-                ).dict()
+        if result["success"]:
+            return MQLResponse(
+                success=True,
+                query=result["query"],
+                mql_query=result["mql_query"],
+                database=result["database"],
+                collection=result.get("collection"),
+                execution_time=result["execution_time"],
+                engine_used=result.get("engine_used")
             )
-        
-        return MQLResponse(
-            success=True,
-            query=request.natural_language,
-            mql_query=result["mql_query"],
-            database=result["database"],
-            collection=result.get("collection"),
-            execution_time=result["execution_time"]
-        )
-        
+        else:
+            return ErrorResponse(
+                error=result["error"],
+                query=result["query"],
+                database=result.get("database"),
+                engine_used=result.get("engine_used")
+            )
+            
     except Exception as e:
-        logger.error(f"Generate MQL endpoint error: {e}")
-        return JSONResponse(
+        logger.error(f"MQL generation failed: {e}")
+        raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content=ErrorResponse(
-                error=f"Internal server error: {str(e)}",
-                query=request.natural_language
-            ).dict()
+            detail=f"MQL generation failed: {str(e)}"
         )
 
 
 @app.get("/database-info")
 async def database_info():
     """Get database information."""
-    if not processor:
+    if not hybrid_processor:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Service not initialized"
         )
     
     try:
-        db_info = processor.get_database_info()
-        return db_info
+        db_info = hybrid_processor.get_database_info()
+        return clean_for_json(db_info)
     except Exception as e:
-        logger.error(f"Database info error: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to get database info: {str(e)}"
         )
 
 
-if __name__ == "__main__":
-    import argparse
+@app.get("/engine-stats")
+async def engine_stats():
+    """Get engine statistics and configuration."""
+    if not hybrid_processor:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service not initialized"
+        )
     
-    parser = argparse.ArgumentParser(description="Text-to-MQL API Server")
-    parser.add_argument("--host", default="127.0.0.1", help="Host to bind to")
-    parser.add_argument("--port", type=int, default=8000, help="Port to bind to")
-    parser.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
-    parser.add_argument("--log-level", default="info", choices=["debug", "info", "warning", "error"])
-    
-    args = parser.parse_args()
-    
-    print(f"🚀 Starting Text-to-MQL API server on {args.host}:{args.port}")
-    print(f"📚 API Documentation: http://{args.host}:{args.port}/docs")
+    try:
+        stats = hybrid_processor.get_engine_stats()
+        return clean_for_json(stats)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get engine stats: {str(e)}"
+        )
 
+
+@app.get("/cache-stats")
+async def cache_stats():
+    """Get cache statistics."""
+    if not hybrid_processor:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service not initialized"
+        )
     
-    uvicorn.run(
-        "api_server:app",
-        host=args.host,
-        port=args.port,
-        reload=args.reload,
-        log_level=args.log_level
-    ) 
+    try:
+        cache_info = hybrid_processor.get_cache_stats()
+        return clean_for_json(cache_info)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to get cache stats: {str(e)}"
+        )
+
+
+@app.delete("/cache")
+async def clear_cache(pattern: Optional[str] = Query(None, description="Cache key pattern to match")):
+    """Clear schema cache."""
+    if not hybrid_processor:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service not initialized"
+        )
+    
+    try:
+        result = hybrid_processor.clear_cache(pattern)
+        return clean_for_json(result)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to clear cache: {str(e)}"
+        )
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=8000) 

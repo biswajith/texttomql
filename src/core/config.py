@@ -29,6 +29,13 @@ class Config:
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
     OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4.1-nano")
     
+    # MCP (Model Context Protocol) settings for MongoDB integration
+    MCP_ENABLED: bool = os.getenv("MCP_ENABLED", "false").lower() == "true"
+    MCP_SERVER_URL: str = os.getenv("MCP_SERVER_URL", "http://localhost:3000")
+    MCP_TIMEOUT: int = int(os.getenv("MCP_TIMEOUT", "30"))
+    MCP_FALLBACK_ENABLED: bool = os.getenv("MCP_FALLBACK_ENABLED", "true").lower() == "true"
+    MCP_AB_TESTING_RATIO: float = float(os.getenv("MCP_AB_TESTING_RATIO", "0.1"))  # 10% MCP usage initially
+    
     # Application settings
     SCHEMA_CACHE_TTL: int = int(os.getenv("SCHEMA_CACHE_TTL", "3600"))  # 1 hour
     MAX_SAMPLE_SIZE: int = int(os.getenv("MAX_SAMPLE_SIZE", "100"))
@@ -82,6 +89,13 @@ class Config:
                 raise ConfigurationError("QUERY_TIMEOUT must be positive")
             if cls.MAX_RESULTS <= 0:
                 raise ConfigurationError("MAX_RESULTS must be positive")
+            
+            # Validate MCP settings if enabled
+            if cls.MCP_ENABLED:
+                if cls.MCP_TIMEOUT <= 0:
+                    raise ConfigurationError("MCP_TIMEOUT must be positive")
+                if not (0.0 <= cls.MCP_AB_TESTING_RATIO <= 1.0):
+                    raise ConfigurationError("MCP_AB_TESTING_RATIO must be between 0.0 and 1.0")
             
             logger.info("Configuration validation successful")
             return True

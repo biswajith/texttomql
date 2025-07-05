@@ -5,6 +5,11 @@ langchain-openai>=0.3.27              # OpenAI LLM integration only
 # MongoDB packages
 pymongo>=4.12.1                       # MongoDB connection and operations
 
+# MCP (Model Context Protocol) dependencies for MongoDB integration
+mcp>=1.10.0                           # MCP client library
+mongodb-mcp-server>=0.1.0              # MongoDB MCP server client
+aiohttp>=3.8.0                         # Async HTTP client for MCP transport
+
 # Removed complex agent dependencies as part of simplification:
 # langchain>=0.3.26                   # Full LangChain framework (not needed)
 # langchain-core>=0.3.67              # LangChain core (not needed for simple LLM calls)
