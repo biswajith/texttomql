@@ -1,6 +1,6 @@
 """Tests for the LangChain-based LLM layer in the query engine."""
 
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from langchain_anthropic import ChatAnthropic

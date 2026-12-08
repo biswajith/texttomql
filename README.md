@@ -102,7 +102,7 @@ python main.py --test
 python api_server.py
 
 # Test the APIs
-python test_api.py
+python scripts/smoke_api.py
 
 # Access API documentation
 # Swagger UI: http://localhost:8000/docs
@@ -291,6 +291,17 @@ python main.py --info
 # Test with sample queries
 python main.py "Count all documents"
 python main.py "Show me 5 records" --format json
+```
+
+## Development
+
+```bash
+uv sync                  # install runtime and dev dependencies
+uv run pytest            # unit tests (no network, no real MongoDB/Redis/LLM)
+uv run ruff check .      # lint
+
+# Opt-in integration tests against a real MongoDB (creates and drops a test-only database)
+MONGODB_TEST_URI=mongodb://localhost:27017 uv run pytest -m integration
 ```
 
 ## 📈 Performance Benchmarks

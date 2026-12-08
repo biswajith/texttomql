@@ -47,7 +47,7 @@ def make_client(monkeypatch):
         monkeypatch.setattr(config, "API_AUTH_DISABLED", disabled)
         monkeypatch.setattr(config, "CORS_ALLOWED_ORIGINS", list(origins))
         importlib.reload(api_server)  # CORS origins are read when the app is built
-        for target, kw in (
+        for target, _kw in (
             (patch.object(api_server, "SimpleTextToMQL", return_value=make_processor()), {}),
             (patch.object(type(config), "validate", return_value=True), {}),
         ):

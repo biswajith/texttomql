@@ -1,12 +1,8 @@
 """Tests for LLM query validation (src/core/query_safety.py)."""
 
-import os
-import sys
 from datetime import datetime
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from src.core.exceptions import QueryGenerationError, QueryValidationError
 from src.core.query_safety import parse_llm_json, render_query, validate_query

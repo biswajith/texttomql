@@ -1,1 +1,1 @@
-"""Test package for text-to-MQL system.""" 
+"""Test package for text-to-MQL system."""

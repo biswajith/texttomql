@@ -12,6 +12,7 @@ The functionality has been separated into dedicated scripts for better modularit
 import os
 import sys
 
+
 def main():
     """Main function to guide users to the appropriate scripts."""
     print("🎯 Text-to-MQL Demo System")
@@ -19,29 +20,29 @@ def main():
     print()
     print("Welcome! The demo functionality has been separated for better organization:")
     print()
-    
+
     print("📊 Data Setup:")
     print("   python setup_data.py setup     # Import bank failures data")
     print("   python setup_data.py status    # Check current data status")
     print("   python setup_data.py clear     # Clear all data")
     print()
-    
+
     print("🧪 Query Testing:")
     print("   python test_queries.py all         # Run all automated tests")
     print("   python test_queries.py interactive # Chat with your data")
     print("   python test_queries.py basic       # Basic workflow tests")
     print("   python test_queries.py advanced    # Advanced query tests")
     print()
-    
+
     print("🚀 Quick Start:")
     print("   1. python setup_data.py setup      # Set up data first")
     print("   2. python test_queries.py all      # Run all tests")
     print("   3. python test_queries.py interactive  # Try your own queries")
     print()
-    
+
     if len(sys.argv) > 1:
         command = sys.argv[1].lower()
-        
+
         if command == 'setup':
             print("🔄 Redirecting to data setup...")
             os.system("python setup_data.py setup")
@@ -66,4 +67,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main() 
+    main()

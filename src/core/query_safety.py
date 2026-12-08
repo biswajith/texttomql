@@ -1,7 +1,8 @@
 """Validation of LLM-generated MongoDB queries (pure functions, no DB/LLM deps)."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any
 
 from bson import json_util
 
@@ -26,14 +27,14 @@ class QuerySpec:
     """A validated, normalised query."""
     collection: str
     operation: str
-    filter: Dict[str, Any] = field(default_factory=dict)
-    projection: Optional[Dict[str, Any]] = None
-    sort: Optional[Dict[str, int]] = None
-    limit: Optional[int] = None
-    pipeline: Optional[List[Dict[str, Any]]] = None
+    filter: dict[str, Any] = field(default_factory=dict)
+    projection: dict[str, Any] | None = None
+    sort: dict[str, int] | None = None
+    limit: int | None = None
+    pipeline: list[dict[str, Any]] | None = None
 
 
-def parse_llm_json(text: str) -> Dict[str, Any]:
+def parse_llm_json(text: str) -> dict[str, Any]:
     """Strip optional ```json fences and parse as MongoDB Extended JSON."""
     text = (text or "").strip()
     if text.startswith("```"):
@@ -44,7 +45,7 @@ def parse_llm_json(text: str) -> Dict[str, Any]:
     try:
         parsed = json_util.loads(text)
     except Exception as e:
-        raise QueryGenerationError(f"LLM output is not valid JSON: {e}")
+        raise QueryGenerationError(f"LLM output is not valid JSON: {e}") from e
     if not isinstance(parsed, dict):
         raise QueryGenerationError("LLM output must be a single JSON object")
     return parsed
@@ -64,7 +65,7 @@ def _reject_banned_keys(node: Any, depth: int = 0) -> None:
             _reject_banned_keys(item, depth + 1)
 
 
-def _validate_pipeline(pipeline: Any, allowed: frozenset) -> List[Dict[str, Any]]:
+def _validate_pipeline(pipeline: Any, allowed: frozenset) -> list[dict[str, Any]]:
     if not isinstance(pipeline, list) or not pipeline:
         raise QueryValidationError("pipeline must be a non-empty list")
     for stage in pipeline:

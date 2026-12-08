@@ -1,16 +1,16 @@
 """Custom exceptions for the text-to-MQL system."""
 
-from typing import Optional, Dict, Any
+from typing import Any
 
 
 class TextToMQLError(Exception):
     """Base exception for text-to-MQL system."""
-    
-    def __init__(self, message: str, details: Optional[Dict[str, Any]] = None):
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None):
         super().__init__(message)
         self.message = message
         self.details = details or {}
-    
+
     def __str__(self):
         if self.details:
             return f"{self.message} - Details: {self.details}"
@@ -54,7 +54,7 @@ class DataImportError(TextToMQLError):
 
 def handle_exceptions(func):
     """Decorator to handle and log exceptions with context."""
-    
+
     def wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
@@ -71,6 +71,6 @@ def handle_exceptions(func):
                     "kwargs": str(kwargs)[:200],
                     "original_exception_type": type(e).__name__
                 }
-            )
-    
-    return wrapper 
+            ) from e
+
+    return wrapper
