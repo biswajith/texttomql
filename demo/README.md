@@ -1,88 +1,66 @@
-# Text-to-MQL Demo Documentation
+# Demo
 
-This folder contains all demo-related files for the Text-to-MQL system, reorganized for better project structure.
+Sample data and helper scripts for trying the tool on a real dataset: FDIC bank failures.
 
-## 📁 Demo Files
+Run everything from the repository root with `uv run`. The scripts use the same configuration as the main tool (`.env` or environment variables: `MONGODB_URI`, `DATABASE_NAME`, `ANTHROPIC_API_KEY`, ...).
 
 | File | Purpose |
-|------|---------|
-| `demo.py` | Main demo entry point with guided menu |
-| `setup_data.py` | Data setup and management (import/clear/status) |
-| `test_queries.py` | Query testing and interactive chat mode |
-| `download-data.csv` | FDIC bank failures dataset (574 records) |
-| `tools/` | Demo-specific data processing tools |
+|---|---|
+| `setup_data.py` | Load, check or clear the demo data in MongoDB |
+| `test_queries.py` | Run sample questions through the tool, or chat interactively |
+| `demo.py` | Prints a short guide to the scripts above |
+| `download-data.csv` | FDIC bank failures, 572 rows (latin-1 encoded) |
+| `tools/` | Importer code used by `setup_data.py` |
 
-## 🚀 Quick Start
+## Load the data
 
-### 1. Data Setup
 ```bash
-# Import the FDIC bank failures data
-python setup_data.py setup
-
-# Check data status
-python setup_data.py status
-
-# Clear all data (if needed)
-python setup_data.py clear
+uv run python demo/setup_data.py setup    # import the CSV into the bank_failures collection
+uv run python demo/setup_data.py status   # show collections and document counts
+uv run python demo/setup_data.py clear    # DROP every collection in DATABASE_NAME (asks y/N)
 ```
 
-### 2. Test Queries
+`setup` replaces the contents of `bank_failures` (it deletes existing documents in that collection first). `clear` drops all collections in the configured database, not only the demo one, so point `DATABASE_NAME` at a throwaway database.
+
+Each CSV row becomes one document:
+
+- From the CSV: `bank_name`, `city`, `state`, `certificate_number`, `acquiring_institution`, `closing_date` (a date), `fund_number`.
+- Added by the importer: `closure_year`, `closure_month`, `had_acquirer` (false when the acquirer is "No Acquirer"), `state_region` (Northeast, Southeast, Midwest, Southwest, West or Territory), `data_source`, `import_timestamp`.
+
+Rows that cannot be parsed are skipped with a warning in the log.
+
+### Loading into the Podman stack
+
+The MongoDB container does not publish its port by default. To load data from your machine, uncomment the `ports` lines of the `mongodb` service in `compose.yaml` (they bind to `127.0.0.1`), restart the stack, then:
+
 ```bash
-# Run all automated tests
-python test_queries.py all
-
-# Interactive chat mode
-python test_queries.py interactive
-
-# Basic workflow tests
-python test_queries.py basic
-
-# Advanced query tests  
-python test_queries.py advanced
+MONGODB_URI="mongodb://admin:<MONGO_ROOT_PASSWORD>@localhost:27017/?authSource=admin" \
+DATABASE_NAME=text_to_mql_db \
+uv run python demo/setup_data.py setup
 ```
 
-### 3. Guided Demo
+Use the root username and password from your `.env`. Re-comment the ports afterwards.
+
+## Try queries
+
 ```bash
-# Run the full guided demo
-python demo.py
+uv run python demo/test_queries.py all           # all automated checks (default)
+uv run python demo/test_queries.py basic
+uv run python demo/test_queries.py advanced
+uv run python demo/test_queries.py performance
+uv run python demo/test_queries.py interactive   # ask your own questions
 ```
 
-## 📊 Dataset Information
+These make real LLM calls, so `ANTHROPIC_API_KEY` must be set (or the key for your `LLM_PROVIDER`). To pass a key explicitly, use the main CLI instead, which has `--llm-api-key`:
 
-The demo uses real FDIC bank failures data with:
-- **574 bank failure records** from 2000-2023
-- **Geographic coverage**: All 50 US states + territories
-- **Rich metadata**: Bank names, locations, closure dates, acquirers
-- **Regional analysis**: Northeast, Southeast, Midwest, Southwest, West
+```bash
+uv run python main.py "Which states have the most bank failures?" --llm-api-key sk-ant-...
+```
 
-### Sample Queries You Can Try
+Questions to try:
 
 - "Show me the last 5 bank failures"
 - "Find all bank failures in California"
 - "Count bank failures by state"
-- "Which states have the most bank failures?"
 - "Show me bank failures from 2020 onwards"
 - "Find banks that failed without an acquirer"
-
-## 🔧 Tools Directory
-
-- `demo_data_generator.py` - Imports and processes FDIC data
-- `bank_failures_importer.py` - Alternative data importer
-- Both tools support CSV analysis and MongoDB import
-
-## 💡 Tips
-
-1. **First time?** Run `python setup_data.py setup` to import data
-2. **Want to experiment?** Use `python test_queries.py interactive`
-3. **Need help?** Run any script with `--help` flag
-4. **Debugging?** Check the `/logs` folder for detailed logs
-
-## 🔗 Integration
-
-These demo scripts integrate with the main Text-to-MQL system:
-- Use the same configuration (`.env` file in project root)
-- Connect to the same MongoDB database
-- Share the same Redis cache
-- Follow the same logging patterns
-
-For production usage, see the main project documentation in `/docs`. 

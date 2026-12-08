@@ -5,19 +5,23 @@ Test script for the Text-to-MQL API endpoints.
 This script tests both API endpoints to ensure they work correctly.
 """
 
-import requests
-import json
-import time
+import os
 import sys
+import time
+
+import requests
 
 # API base URL
 BASE_URL = "http://localhost:8000"
 
-def test_health_endpoint():
+# Optional API key (sent as X-API-Key when API_KEY env var is set)
+HEADERS = {"X-API-Key": os.getenv("API_KEY")} if os.getenv("API_KEY") else {}
+
+def check_health_endpoint():
     """Test the health check endpoint."""
     print("🔍 Testing health endpoint...")
     try:
-        response = requests.get(f"{BASE_URL}/health")
+        response = requests.get(f"{BASE_URL}/health", headers=HEADERS)
         if response.status_code == 200:
             print("✅ Health endpoint working")
             data = response.json()
@@ -30,18 +34,18 @@ def test_health_endpoint():
         print(f"❌ Health endpoint error: {e}")
         return False
 
-def test_query_api_nl():
+def check_query_api_nl():
     """Test the query API with natural language response."""
     print("\n🔍 Testing /query API with type='nl'...")
-    
+
     test_data = {
         "natural_language": "How many bank failures were there in Texas?",
         "type": "nl"
     }
-    
+
     try:
-        response = requests.post(f"{BASE_URL}/query", json=test_data)
-        
+        response = requests.post(f"{BASE_URL}/query", json=test_data, headers=HEADERS)
+
         if response.status_code == 200:
             print("✅ Query API (nl) working")
             data = response.json()
@@ -58,18 +62,18 @@ def test_query_api_nl():
         print(f"❌ Query API (nl) error: {e}")
         return False
 
-def test_query_api_json():
+def check_query_api_json():
     """Test the query API with JSON response."""
     print("\n🔍 Testing /query API with type='json'...")
-    
+
     test_data = {
         "natural_language": "Show me 3 bank failures",
         "type": "json"
     }
-    
+
     try:
-        response = requests.post(f"{BASE_URL}/query", json=test_data)
-        
+        response = requests.post(f"{BASE_URL}/query", json=test_data, headers=HEADERS)
+
         if response.status_code == 200:
             print("✅ Query API (json) working")
             data = response.json()
@@ -89,17 +93,17 @@ def test_query_api_json():
         print(f"❌ Query API (json) error: {e}")
         return False
 
-def test_generate_mql_api():
+def check_generate_mql_api():
     """Test the generate MQL API."""
     print("\n🔍 Testing /generate-mql API...")
-    
+
     test_data = {
         "natural_language": "Find all bank failures in California"
     }
-    
+
     try:
-        response = requests.post(f"{BASE_URL}/generate-mql", json=test_data)
-        
+        response = requests.post(f"{BASE_URL}/generate-mql", json=test_data, headers=HEADERS)
+
         if response.status_code == 200:
             print("✅ Generate MQL API working")
             data = response.json()
@@ -119,10 +123,10 @@ def test_generate_mql_api():
 def test_database_info():
     """Test the database info endpoint."""
     print("\n🔍 Testing /database-info endpoint...")
-    
+
     try:
-        response = requests.get(f"{BASE_URL}/database-info")
-        
+        response = requests.get(f"{BASE_URL}/database-info", headers=HEADERS)
+
         if response.status_code == 200:
             print("✅ Database info endpoint working")
             data = response.json()
@@ -144,10 +148,10 @@ def main():
     """Run all API tests."""
     print("🚀 Starting Text-to-MQL API Tests")
     print("="*50)
-    
+
     # Check if server is running
     try:
-        response = requests.get(f"{BASE_URL}/health", timeout=5)
+        response = requests.get(f"{BASE_URL}/health", headers=HEADERS, timeout=5)
         if response.status_code != 200:
             print("❌ API server is not running or not healthy!")
             print("Please start the server with: python api_server.py")
@@ -157,38 +161,38 @@ def main():
         print("Please start the server with: python api_server.py")
         print(f"Error: {e}")
         sys.exit(1)
-    
+
     # Run tests
     tests = [
-        test_health_endpoint,
+        check_health_endpoint,
         test_database_info,
-        test_query_api_nl,
-        test_query_api_json,
-        test_generate_mql_api
+        check_query_api_nl,
+        check_query_api_json,
+        check_generate_mql_api
     ]
-    
+
     results = []
     for test in tests:
         result = test()
         results.append(result)
         time.sleep(1)  # Small delay between tests
-    
+
     # Summary
     print("\n" + "="*50)
     print("📊 TEST SUMMARY")
     print("="*50)
-    
+
     passed = sum(results)
     total = len(results)
-    
+
     print(f"✅ Passed: {passed}/{total}")
     if passed == total:
         print("🎉 All tests passed! The API is working correctly.")
     else:
         print("⚠️  Some tests failed. Check the output above for details.")
-    
+
     return passed == total
 
 if __name__ == "__main__":
     success = main()
-    sys.exit(0 if success else 1) 
+    sys.exit(0 if success else 1)

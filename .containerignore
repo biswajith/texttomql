@@ -1,0 +1,38 @@
+# Version control and tooling
+.git
+.gitignore
+.github/
+
+# Python artefacts
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Not needed in the image
+tests/
+docs/
+demo/
+scripts/
+*.md
+
+# Local state and secrets
+.env
+.env.*
+logs/
+*.log
+
+# Container files themselves
+Containerfile
+compose.yaml
+.containerignore
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

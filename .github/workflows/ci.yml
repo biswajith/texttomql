@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run pytest
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: podman --version
+      - name: Build image
+        run: podman build -t texttomql:ci -f Containerfile .
+      - name: Smoke test (imports, no services needed)
+        run: podman run --rm -e REDIS_ENABLED=false texttomql:ci python -c "import api_server, main; print('ok')"
+      - name: Check the container runs as non-root
+        run: |
+          uid=$(podman run --rm texttomql:ci id -u)
+          echo "uid=$uid"
+          test "$uid" != "0"
+      - name: Start the stack and check it end to end
+        run: |
+          podman network create ci
+          podman run -d --name mongodb --network ci \
+            -e MONGO_INITDB_ROOT_USERNAME=admin -e MONGO_INITDB_ROOT_PASSWORD=ci-dummy-password \
+            docker.io/library/mongo:8
+          podman run -d --name redis --network ci docker.io/library/redis:8-alpine
+          for i in $(seq 1 30); do
+            podman exec mongodb mongosh --quiet --eval "db.adminCommand('ping').ok" >/dev/null 2>&1 && break
+            sleep 2
+          done
+          podman run -d --name app --network ci -p 8000:8000 \
+            -e MONGODB_URI="mongodb://admin:ci-dummy-password@mongodb:27017/ci_db?authSource=admin" \
+            -e DATABASE_NAME=ci_db -e REDIS_HOST=redis \
+            -e API_KEY=ci-dummy-key -e ANTHROPIC_API_KEY=ci-dummy-key \
+            texttomql:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:8000/health >/dev/null 2>&1 && break
+            sleep 2
+          done
+          health=$(curl -fsS http://localhost:8000/health)
+          echo "$health"
+          echo "$health" | grep -q '"status":"healthy"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/database-info)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-API-Key: ci-dummy-key' http://localhost:8000/database-info)" = "200"
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          podman ps -a
+          podman logs app || true
+          podman logs mongodb 2>&1 | tail -30 || true
+      - name: Validate compose file
+        env:
+          MONGO_ROOT_PASSWORD: ci-dummy-password
+          ANTHROPIC_API_KEY: ci-dummy-key
+          API_KEY: ci-dummy-key
+        run: |
+          if podman compose version >/dev/null 2>&1; then
+            podman compose -f compose.yaml config
+          else
+            echo "::notice::No compose provider available on this runner; skipping compose validation"
+          fi
