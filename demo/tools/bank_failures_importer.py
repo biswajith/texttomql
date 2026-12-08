@@ -10,8 +10,8 @@ from pymongo import MongoClient
 from pymongo.database import Database
 from pymongo.errors import PyMongoError
 
-# Add src to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+# Make the repo root importable (for the src package)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 
 from src.core.exceptions import DatabaseConnectionError, DataImportError, handle_exceptions
 from src.core.logger import get_logger, log_performance

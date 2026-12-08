@@ -11,8 +11,8 @@ import sys
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
-# Add src to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+# Make the repo root importable (for the src package)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from tools.demo_data_generator import DemoDataGenerator
 

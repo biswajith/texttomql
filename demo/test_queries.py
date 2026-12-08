@@ -13,8 +13,8 @@ The complex TextToMQLAgent has been replaced with SimpleTextToMQL.
 import os
 import sys
 
-# Add src to path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
+# Make the repo root importable (for the src package)
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from src.core.config import config
 from src.core.exceptions import ConfigurationError
