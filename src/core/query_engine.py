@@ -1,8 +1,7 @@
 """Simple query engine for text-to-MQL conversion without agent complexity."""
 
 import time
-import re
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 from langchain_openai import ChatOpenAI
@@ -13,6 +12,7 @@ from .exceptions import (
     DatabaseConnectionError, QueryGenerationError, QueryExecutionError,
     SchemaDiscoveryError, handle_exceptions
 )
+from .query_safety import QuerySpec, parse_llm_json, validate_query, render_query
 from .redis_cache import RedisCache
 from ..database.schema_discovery import SchemaDiscoverer
 
@@ -36,7 +36,6 @@ class SimpleQueryEngine:
     # Constants for configuration
     DEFAULT_SAMPLE_SIZE = 10
     ALL_QUERY_SAMPLE_SIZE = 50
-    MAX_RESULTS_LIMIT = 50
     BANK_FIELDS = ["bank_name", "city", "state", "closing_date"]
     
     def __init__(self, mongodb_uri: str, database_name: str, openai_api_key: str = None):
@@ -130,12 +129,11 @@ class SimpleQueryEngine:
             schemas = self._get_schemas_for_collections(collections)
             
             # Step 3: Generate MQL query using LLM
-            mql_query, collection_used = self._generate_mql_query(
-                natural_language_query, schemas
-            )
+            spec = self._generate_mql_query(natural_language_query, schemas)
+            mql_query, collection_used = render_query(spec), spec.collection
             
             # Step 4: Execute query
-            results = self._execute_query(mql_query, collection_used)
+            results = self._execute_query(spec)
             
             # Step 5: Generate natural language response (only if requested)
             natural_response = None
@@ -257,32 +255,36 @@ class SimpleQueryEngine:
         
         return schemas
     
-    def _generate_mql_query(self, natural_language: str, schemas: Dict[str, Dict[str, Any]]) -> Tuple[str, str]:
+    def _generate_mql_query(self, natural_language: str, schemas: Dict[str, Dict[str, Any]]) -> QuerySpec:
         """
-        Generate MongoDB query using LLM.
+        Generate and validate a MongoDB query using the LLM.
         
         Args:
             natural_language: User's natural language query
             schemas: Dictionary of collection schemas
             
         Returns:
-            Tuple of (mql_query_string, collection_used)
+            Validated QuerySpec
+            
+        Raises:
+            QueryGenerationError: If the LLM output cannot be parsed
+            QueryValidationError: If the query is unsafe or malformed
         """
         try:
             prompt = self._build_query_generation_prompt(natural_language, schemas)
             
             logger.debug("Calling LLM for query generation")
             response = self.llm.invoke(prompt)
-            query_response = response.content.strip()
-            
-            mql_query, collection_used = self._parse_llm_response(query_response, schemas)
-            
-            logger.info(f"Generated MQL query for collection {collection_used}: {mql_query}")
-            return mql_query, collection_used
-            
+            raw = parse_llm_json(str(response.content))
+        except QueryGenerationError:
+            raise
         except Exception as e:
             logger.error(f"Failed to generate MQL query: {e}")
             raise QueryGenerationError(f"Failed to generate MQL query: {e}")
+        
+        spec = validate_query(raw, schemas.keys(), config.MAX_RESULTS)
+        logger.info(f"Generated MQL query for collection {spec.collection}: {render_query(spec)}")
+        return spec
     
     def _build_query_generation_prompt(self, natural_language: str, schemas: Dict[str, Dict[str, Any]]) -> str:
         """Build the prompt for MQL query generation."""
@@ -305,230 +307,65 @@ class SimpleQueryEngine:
         prompt = f"""Given these MongoDB collection schemas:
 {schema_info}
 
-Convert this natural language query to MongoDB MQL:
+Convert this natural language query to a MongoDB query:
 "{natural_language}"
 
 IMPORTANT RULES:
 1. Choose the most appropriate collection based on the query intent
-2. Return ONLY the collection name and MongoDB query
-3. For counting queries, use countDocuments() or aggregation with $count
-4. For finding records, use find() with appropriate filters
-5. For grouping/aggregation, use aggregate() pipeline
-6. Include reasonable limits (max {self.MAX_RESULTS_LIMIT} results) for find queries
-7. Use proper MongoDB operators ($eq, $gt, $lt, $in, etc.)
+2. Respond with exactly ONE JSON object and nothing else (no prose, no code, no markdown)
+3. "operation" must be "find", "count" or "aggregate"
+4. For counting queries, use "count" (or "aggregate" with a $count stage for grouped counts)
+5. For finding records, use "find" with an appropriate filter
+6. For grouping/aggregation, use "aggregate" with a pipeline
+7. Include reasonable limits (max {config.MAX_RESULTS} results) for find queries
+8. Use proper MongoDB operators ($eq, $gt, $lt, $in, etc.)
+9. Use MongoDB Extended JSON for special types: dates as {{"$date": "2020-01-31T00:00:00Z"}}, ObjectIds as {{"$oid": "..."}}
+10. Never use $where, $function, $accumulator, $out or $merge
 
-Response format:
-COLLECTION: [collection_name]
-QUERY: [valid_mongodb_query_or_operation]
+Response shapes:
+{{"collection": "...", "operation": "find", "filter": {{...}}, "projection": {{...}} or null, "sort": {{"field": 1 or -1}} or null, "limit": integer or null}}
+{{"collection": "...", "operation": "count", "filter": {{...}}}}
+{{"collection": "...", "operation": "aggregate", "pipeline": [{{...}}, ...]}}
 
 Example responses:
-COLLECTION: users
-QUERY: db.users.find({{"status": "active"}}).limit(10)
-
-COLLECTION: bank_failures  
-QUERY: db.bank_failures.countDocuments({{"state": "TX"}})
+{{"collection": "users", "operation": "find", "filter": {{"status": "active"}}, "projection": null, "sort": {{"age": -1}}, "limit": 10}}
+{{"collection": "bank_failures", "operation": "count", "filter": {{"state": "TX"}}}}
+{{"collection": "bank_failures", "operation": "aggregate", "pipeline": [{{"$match": {{"closing_date": {{"$gte": {{"$date": "2010-01-01T00:00:00Z"}}}}}}}}, {{"$group": {{"_id": "$state", "total": {{"$sum": 1}}}}}}, {{"$sort": {{"total": -1}}}}]}}
 
 Now convert: "{natural_language}"
 """
         return prompt
     
-    def _parse_llm_response(self, response: str, schemas: Dict[str, Dict[str, Any]]) -> Tuple[str, str]:
+    def _execute_query(self, spec: QuerySpec) -> List[Dict[str, Any]]:
         """
-        Parse LLM response to extract collection and query.
+        Execute a validated query with a server-side time limit.
         
         Args:
-            response: LLM response string
-            schemas: Available schemas for validation
-            
-        Returns:
-            Tuple of (query, collection)
-        """
-        try:
-            lines = response.strip().split('\n')
-            collection_used = None
-            query = None
-            
-            for line in lines:
-                line = line.strip()
-                if line.startswith('COLLECTION:'):
-                    collection_used = line.replace('COLLECTION:', '').strip()
-                elif line.startswith('QUERY:'):
-                    query = line.replace('QUERY:', '').strip()
-            
-            if not collection_used or not query:
-                logger.error(f"Could not parse collection and query from LLM response: {response}")
-                raise QueryGenerationError("Could not parse collection and query from LLM response")
-            
-            # Validate collection exists
-            if collection_used not in schemas:
-                # Fall back to first available collection
-                collection_used = list(schemas.keys())[0]
-                logger.warning(f"Collection not found in schemas, using {collection_used}")
-            
-            return query, collection_used
-            
-        except Exception as e:
-            logger.error(f"Failed to parse LLM response: {e}")
-            raise QueryGenerationError(f"Failed to parse LLM response: {e}")
-    
-    def _execute_query(self, mql_query: str, collection_name: str) -> List[Dict[str, Any]]:
-        """
-        Execute the MongoDB query.
-        
-        Args:
-            mql_query: MongoDB query string
-            collection_name: Collection to query
+            spec: Validated query specification
             
         Returns:
             Query results
         """
+        max_time_ms = config.QUERY_TIMEOUT * 1000
         try:
-            collection = self.db[collection_name]
-            logger.debug(f"Executing query: {mql_query} on collection: {collection_name}")
+            collection = self.db[spec.collection]
+            logger.debug(f"Executing {spec.operation} on collection: {spec.collection}")
             
-            if 'countDocuments' in mql_query:
-                return self._execute_count_query(mql_query, collection)
-            elif 'aggregate' in mql_query:
-                return self._execute_aggregate_query(mql_query, collection)
-            else:
-                return self._execute_find_query(mql_query, collection)
+            if spec.operation == "count":
+                count = collection.count_documents(spec.filter, maxTimeMS=max_time_ms)
+                return [{"count": count}]
+            if spec.operation == "aggregate":
+                return list(collection.aggregate(spec.pipeline, maxTimeMS=max_time_ms))
+            
+            cursor = collection.find(spec.filter, spec.projection, max_time_ms=max_time_ms)
+            if spec.sort:
+                cursor = cursor.sort(list(spec.sort.items()))
+            return list(cursor.limit(spec.limit))
             
         except Exception as e:
             logger.error(f"Failed to execute query: {e}")
             raise QueryExecutionError(f"Failed to execute query: {e}")
     
-    def _execute_count_query(self, mql_query: str, collection) -> List[Dict[str, Any]]:
-        """Execute countDocuments query."""
-        match = re.search(r'countDocuments\(([^)]*)\)', mql_query)
-        if match:
-            filter_str = match.group(1)
-            if filter_str.strip() and filter_str != '{}':
-                try:
-                    filter_dict = eval(filter_str) if filter_str else {}
-                except (NameError, SyntaxError):
-                    filter_dict = self._parse_mongodb_filter(filter_str)
-            else:
-                filter_dict = {}
-            count = collection.count_documents(filter_dict)
-            return [{"count": count}]
-        else:
-            count = collection.count_documents({})
-            return [{"count": count}]
-    
-    def _execute_aggregate_query(self, mql_query: str, collection) -> List[Dict[str, Any]]:
-        """Execute aggregate query."""
-        match = re.search(r'aggregate\((\[.*\])\)', mql_query, re.DOTALL)
-        if match:
-            pipeline_str = match.group(1)
-            try:
-                pipeline = eval(pipeline_str)
-            except (NameError, SyntaxError):
-                logger.warning(f"Failed to parse aggregation pipeline: {pipeline_str}")
-                return []
-            results = list(collection.aggregate(pipeline))
-            return results[:config.MAX_RESULTS]
-        else:
-            return []
-    
-    def _execute_find_query(self, mql_query: str, collection) -> List[Dict[str, Any]]:
-        """Execute find query."""
-        # Extract filter and options
-        find_match = re.search(r'find\(([^)]*)\)', mql_query)
-        if find_match:
-            filter_str = find_match.group(1)
-            if filter_str.strip() and filter_str != '{}':
-                try:
-                    filter_dict = eval(filter_str)
-                except (NameError, SyntaxError):
-                    filter_dict = self._parse_mongodb_filter(filter_str)
-            else:
-                filter_dict = {}
-        else:
-            filter_dict = {}
-        
-        cursor = collection.find(filter_dict)
-        
-        # Apply limit
-        if '.limit(' in mql_query:
-            limit_match = re.search(r'\.limit\((\d+)\)', mql_query)
-            if limit_match:
-                limit = int(limit_match.group(1))
-                cursor = cursor.limit(min(limit, config.MAX_RESULTS))
-        
-        # Apply sort
-        if '.sort(' in mql_query:
-            sort_match = re.search(r'\.sort\(([^)]*)\)', mql_query)
-            if sort_match:
-                sort_str = sort_match.group(1)
-                try:
-                    sort_spec = eval(sort_str)
-                except (NameError, SyntaxError):
-                    sort_spec = self._parse_mongodb_sort(sort_str)
-                cursor = cursor.sort(list(sort_spec.items()))
-        
-        results = list(cursor)
-        return results[:config.MAX_RESULTS]
-    
-    def _parse_mongodb_sort(self, sort_str: str) -> Dict[str, int]:
-        """
-        Parse MongoDB-style sort syntax like {closing_date: -1} where field names are not quoted.
-        
-        Args:
-            sort_str: String representing the sort specification
-            
-        Returns:
-            Dictionary with field names and sort directions
-        """
-        try:
-            # Remove outer braces and whitespace
-            sort_str = sort_str.strip().strip('{}')
-            
-            # Split by comma for multiple fields
-            sort_parts = [part.strip() for part in sort_str.split(',')]
-            
-            sort_spec = {}
-            for part in sort_parts:
-                if ':' in part:
-                    field, direction = part.split(':', 1)
-                    field = field.strip()
-                    direction = direction.strip()
-                    
-                    # Convert direction to integer
-                    if direction == '-1':
-                        sort_spec[field] = -1
-                    elif direction == '1':
-                        sort_spec[field] = 1
-                    else:
-                        # Default to ascending if unclear
-                        sort_spec[field] = 1
-            
-            return sort_spec if sort_spec else {"_id": 1}  # Default sort if parsing fails
-            
-        except Exception as e:
-            logger.warning(f"Failed to parse MongoDB sort syntax '{sort_str}': {e}")
-            return {"_id": 1}  # Default sort
-    
-    def _parse_mongodb_filter(self, filter_str: str) -> Dict[str, Any]:
-        """
-        Parse MongoDB-style filter syntax where field names may not be quoted.
-        
-        Args:
-            filter_str: String representing the filter
-            
-        Returns:
-            Dictionary representing the filter
-        """
-        try:
-            # For simple filters, try to fix common MongoDB syntax issues
-            # Replace unquoted field names with quoted ones
-            filter_str = re.sub(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\s*:', r'"\1":', filter_str)
-            
-            # Try to evaluate the corrected string
-            return eval(filter_str) if filter_str.strip() else {}
-            
-        except Exception as e:
-            logger.warning(f"Failed to parse MongoDB filter syntax '{filter_str}': {e}")
-            return {}  # Empty filter as fallback
     
     def _generate_natural_response(self, original_query: str, mql_query: str, results: List[Dict[str, Any]]) -> str:
         """
@@ -701,9 +538,8 @@ Response:"""
             schemas = self._get_schemas_for_collections(collections)
             
             # Step 3: Generate MQL query using LLM (without execution)
-            mql_query, collection_used = self._generate_mql_query(
-                natural_language_query, schemas
-            )
+            spec = self._generate_mql_query(natural_language_query, schemas)
+            mql_query, collection_used = render_query(spec), spec.collection
             
             execution_time = time.time() - start_time
             logger.info(f"MQL generation completed in {execution_time:.2f}s")

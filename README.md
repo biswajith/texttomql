@@ -70,6 +70,8 @@ export REDIS_HOST="localhost"              # defaults to 'localhost'
 export REDIS_PORT="6379"                   # defaults to '6379'
 ```
 
+**Authentication (API server):** `/query`, `/generate-mql` and `/database-info` require an `X-API-Key` header matching `API_KEY`. The server will not start without `API_KEY` unless `API_AUTH_DISABLED=true` (local development only). `CORS_ALLOWED_ORIGINS` is a comma-separated list of allowed browser origins (default: none). `/health` stays open and reports only connected true/false.
+
 ### Basic Usage
 
 #### Command Line Interface
@@ -178,6 +180,11 @@ REDIS_KEY_PREFIX=texttomql:
 SCHEMA_CACHE_TTL=3600
 MAX_RESULTS=50
 QUERY_TIMEOUT=30
+
+# API security (API server only)
+API_KEY=your-long-random-secret
+API_AUTH_DISABLED=false
+CORS_ALLOWED_ORIGINS=
 ```
 
 ## 📊 Performance Features

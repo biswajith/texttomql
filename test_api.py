@@ -9,15 +9,19 @@ import requests
 import json
 import time
 import sys
+import os
 
 # API base URL
 BASE_URL = "http://localhost:8000"
+
+# Optional API key (sent as X-API-Key when API_KEY env var is set)
+HEADERS = {"X-API-Key": os.getenv("API_KEY")} if os.getenv("API_KEY") else {}
 
 def test_health_endpoint():
     """Test the health check endpoint."""
     print("🔍 Testing health endpoint...")
     try:
-        response = requests.get(f"{BASE_URL}/health")
+        response = requests.get(f"{BASE_URL}/health", headers=HEADERS)
         if response.status_code == 200:
             print("✅ Health endpoint working")
             data = response.json()
@@ -40,7 +44,7 @@ def test_query_api_nl():
     }
     
     try:
-        response = requests.post(f"{BASE_URL}/query", json=test_data)
+        response = requests.post(f"{BASE_URL}/query", json=test_data, headers=HEADERS)
         
         if response.status_code == 200:
             print("✅ Query API (nl) working")
@@ -68,7 +72,7 @@ def test_query_api_json():
     }
     
     try:
-        response = requests.post(f"{BASE_URL}/query", json=test_data)
+        response = requests.post(f"{BASE_URL}/query", json=test_data, headers=HEADERS)
         
         if response.status_code == 200:
             print("✅ Query API (json) working")
@@ -98,7 +102,7 @@ def test_generate_mql_api():
     }
     
     try:
-        response = requests.post(f"{BASE_URL}/generate-mql", json=test_data)
+        response = requests.post(f"{BASE_URL}/generate-mql", json=test_data, headers=HEADERS)
         
         if response.status_code == 200:
             print("✅ Generate MQL API working")
@@ -121,7 +125,7 @@ def test_database_info():
     print("\n🔍 Testing /database-info endpoint...")
     
     try:
-        response = requests.get(f"{BASE_URL}/database-info")
+        response = requests.get(f"{BASE_URL}/database-info", headers=HEADERS)
         
         if response.status_code == 200:
             print("✅ Database info endpoint working")
@@ -147,7 +151,7 @@ def main():
     
     # Check if server is running
     try:
-        response = requests.get(f"{BASE_URL}/health", timeout=5)
+        response = requests.get(f"{BASE_URL}/health", headers=HEADERS, timeout=5)
         if response.status_code != 200:
             print("❌ API server is not running or not healthy!")
             print("Please start the server with: python api_server.py")

@@ -153,9 +153,9 @@ class SimplifiedIntegrationTests(unittest.TestCase):
     def test_query_processing_workflow(self, mock_openai, mock_mongo_client):
         """Test the simplified query processing workflow."""
         # Mock MongoDB setup
-        mock_client = Mock()
-        mock_db = Mock()
-        mock_collection = Mock()
+        mock_client = MagicMock()
+        mock_db = MagicMock()
+        mock_collection = MagicMock()
         
         mock_mongo_client.return_value = mock_client
         mock_client.__getitem__.return_value = mock_db
@@ -170,7 +170,7 @@ class SimplifiedIntegrationTests(unittest.TestCase):
         
         # Mock LLM responses
         mock_response_1 = Mock()
-        mock_response_1.content = "COLLECTION: users\nQUERY: db.users.countDocuments({})"
+        mock_response_1.content = '{"collection": "users", "operation": "count", "filter": {}}'
         
         mock_response_2 = Mock()
         mock_response_2.content = "There are 10 users in the database."
@@ -188,8 +188,11 @@ class SimplifiedIntegrationTests(unittest.TestCase):
         result = processor.query("How many users are there?")
         
         # Verify the result structure
-        self.assertIn("success", result)
+        self.assertTrue(result["success"], result.get("error"))
         self.assertIn("query", result)
+        self.assertEqual(result["results"], [{"count": 10}])
+        self.assertEqual(result["mql_query"], "db.users.countDocuments({})")
+        self.assertEqual(result["collection"], "users")
         
         # Verify no conversation state is maintained
         self.assertNotIn("thread_id", result)

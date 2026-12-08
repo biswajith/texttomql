@@ -13,12 +13,14 @@ import json
 from pathlib import Path
 from typing import Optional, Literal, Dict, Any, List
 import time
+import secrets
 
 # Add src to Python path
 src_path = Path(__file__).parent / "src"
 sys.path.insert(0, str(src_path))
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.security import APIKeyHeader
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -54,10 +56,37 @@ def clean_for_json(obj):
             return str(obj)
 
 
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+async def require_api_key(api_key: Optional[str] = Depends(api_key_header)):
+    """Require a valid X-API-Key header unless auth is explicitly disabled."""
+    if config.API_AUTH_DISABLED:
+        return
+    if (
+        not api_key
+        or not config.API_KEY
+        or not secrets.compare_digest(api_key.encode(), config.API_KEY.encode())
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing API key"
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage application lifespan events."""
     global processor
+    
+    # Fail closed: refuse to start without an API key unless auth is explicitly disabled
+    if config.API_AUTH_DISABLED:
+        logger.warning("API authentication is DISABLED (API_AUTH_DISABLED=true) - do not use in production")
+    elif not config.API_KEY:
+        logger.error("API_KEY is not set; refusing to start")
+        raise RuntimeError(
+            "API_KEY is not set. Set API_KEY, or set API_AUTH_DISABLED=true to run without authentication."
+        )
     
     # Startup
     try:
@@ -115,10 +144,10 @@ app = FastAPI(
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure as needed for production
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=config.CORS_ALLOWED_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
 
 
@@ -190,20 +219,21 @@ async def health_check():
     
     try:
         test_result = processor.test_connection()
+        connections = {name: {"connected": bool(conn.get("connected"))} for name, conn in test_result.items()}
         return {
-            "status": "healthy" if all(conn["connected"] for conn in test_result.values()) else "degraded",
-            "connections": test_result,
+            "status": "healthy" if all(c["connected"] for c in connections.values()) else "degraded",
+            "connections": connections,
             "timestamp": time.time()
         }
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Health check failed: {str(e)}"
+            detail="Health check failed"
         )
 
 
 @app.post("/query")
-async def query_endpoint(request: QueryRequest):
+async def query_endpoint(request: QueryRequest, _: None = Depends(require_api_key)):
     """
     API 1: Convert natural language to MongoDB results.
     
@@ -230,7 +260,7 @@ async def query_endpoint(request: QueryRequest):
                     error=result["error"],
                     query=request.natural_language,
                     database=result.get("database")
-                ).dict()
+                ).model_dump()
             )
         
         # Return based on requested type
@@ -276,12 +306,12 @@ async def query_endpoint(request: QueryRequest):
             content=ErrorResponse(
                 error=f"Internal server error: {str(e)}",
                 query=request.natural_language
-            ).dict()
+            ).model_dump()
         )
 
 
 @app.post("/generate-mql")
-async def generate_mql_endpoint(request: MQLRequest):
+async def generate_mql_endpoint(request: MQLRequest, _: None = Depends(require_api_key)):
     """
     API 2: Convert natural language to MQL query only (no execution).
     
@@ -307,7 +337,7 @@ async def generate_mql_endpoint(request: MQLRequest):
                     error=result["error"],
                     query=request.natural_language,
                     database=result.get("database")
-                ).dict()
+                ).model_dump()
             )
         
         return MQLResponse(
@@ -331,7 +361,7 @@ async def generate_mql_endpoint(request: MQLRequest):
 
 
 @app.get("/database-info")
-async def database_info():
+async def database_info(_: None = Depends(require_api_key)):
     """Get database information."""
     if not processor:
         raise HTTPException(

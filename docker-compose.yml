@@ -37,6 +37,8 @@ services:
       - DATABASE_NAME=text_to_mql_db
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_MODEL=gpt-4o-mini
+      - API_KEY=${API_KEY}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - REDIS_ENABLED=true

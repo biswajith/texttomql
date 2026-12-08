@@ -16,6 +16,14 @@ export OPENAI_API_KEY="your_openai_api_key"
 export DATABASE_NAME="your_database_name"  # Optional, defaults to 'demo_database'
 ```
 
+Authentication is required on `/query`, `/generate-mql` and `/database-info` (`/health` is open):
+```bash
+export API_KEY="a_long_random_secret"      # sent by clients as the X-API-Key header
+export CORS_ALLOWED_ORIGINS="https://app.example.com"  # Optional, comma-separated; empty = no browser origins
+# For local development only: export API_AUTH_DISABLED=true
+```
+The server refuses to start if `API_KEY` is empty and `API_AUTH_DISABLED` is not `true`.
+
 ### 3. Start the API Server
 ```bash
 python api_server.py
