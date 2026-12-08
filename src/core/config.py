@@ -1,7 +1,7 @@
 """Configuration module for text-to-MQL implementation."""
 
 import os
-from typing import List, Optional
+from typing import List
 from dotenv import load_dotenv
 from .logger import get_logger
 from .exceptions import ConfigurationError
@@ -50,11 +50,6 @@ class Config:
     CORS_ALLOWED_ORIGINS: List[str] = [
         o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()
     ]
-    
-    # LangSmith settings (optional) - removed agent-specific settings
-    # LANGCHAIN_TRACING_V2: str = os.getenv("LANGCHAIN_TRACING_V2", "false")
-    # LANGCHAIN_API_KEY: str = os.getenv("LANGCHAIN_API_KEY", "")
-    # LANGCHAIN_PROJECT: str = os.getenv("LANGCHAIN_PROJECT", "text-to-mql")
     
     @classmethod
     def validate(cls) -> bool:

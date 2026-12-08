@@ -7,7 +7,6 @@ to MongoDB queries without conversation management or complex agent dependencies
 """
 
 import sys
-import os
 import argparse
 import json
 from pathlib import Path
@@ -18,9 +17,8 @@ sys.path.insert(0, str(src_path))
 
 from src.core.logger import get_logger, TextToMQLLogger
 from src.core.config import config
-from src.core.exceptions import TextToMQLError, ConfigurationError
+from src.core.exceptions import ConfigurationError
 from src.core.simple_text_to_mql import SimpleTextToMQL
-from pymongo.errors import ServerSelectionTimeoutError, ConnectionFailure
 
 
 def setup_logging(log_level: str = "INFO"):

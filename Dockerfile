@@ -1,5 +1,5 @@
 # Production Dockerfile for Text-to-MQL System
-FROM python:3.9-slim
+FROM python:3.13-slim
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -12,17 +12,15 @@ WORKDIR /app
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
-    gcc \
-    g++ \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy requirements first for better caching
-COPY requirements.txt .
-
-# Install Python dependencies
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+# Install uv and Python dependencies from the lockfile (cached layer)
+COPY --from=ghcr.io/astral-sh/uv:0.13.5 /uv /bin/uv
+COPY pyproject.toml uv.lock .python-version ./
+ENV UV_PYTHON_DOWNLOADS=never
+RUN uv sync --frozen --no-dev
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy application code
 COPY . .

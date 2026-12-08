@@ -4,7 +4,7 @@ from typing import Dict, Any, Optional
 from .config import config
 from .query_engine import SimpleQueryEngine
 from .logger import get_logger
-from .exceptions import handle_exceptions, TextToMQLError
+from .exceptions import handle_exceptions
 
 
 logger = get_logger(__name__)

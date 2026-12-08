@@ -5,7 +5,6 @@ import os
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
 
 
 class TextToMQLLogger:
@@ -130,29 +129,6 @@ def get_logger(name: str, level: str = "INFO") -> logging.Logger:
         log_to_file=os.getenv("LOG_TO_FILE", "true").lower() == "true",
         log_to_console=os.getenv("LOG_TO_CONSOLE", "true").lower() == "true"
     )
-
-
-def log_function_call(func):
-    """Decorator to log function calls and their duration."""
-    
-    def wrapper(*args, **kwargs):
-        logger = get_logger(func.__module__)
-        start_time = datetime.now()
-        
-        logger.debug(f"Calling {func.__name__} with args={args}, kwargs={kwargs}")
-        
-        try:
-            result = func(*args, **kwargs)
-            duration = (datetime.now() - start_time).total_seconds()
-            logger.debug(f"{func.__name__} completed successfully in {duration:.2f}s")
-            return result
-            
-        except Exception as e:
-            duration = (datetime.now() - start_time).total_seconds()
-            logger.error(f"{func.__name__} failed after {duration:.2f}s: {str(e)}")
-            raise
-    
-    return wrapper
 
 
 def log_performance(operation_name: str):

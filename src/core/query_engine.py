@@ -3,7 +3,6 @@
 import time
 from typing import Dict, List, Any, Optional
 from pymongo import MongoClient
-from pymongo.errors import PyMongoError
 from langchain_openai import ChatOpenAI
 
 from .config import config

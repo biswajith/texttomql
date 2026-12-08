@@ -8,7 +8,6 @@ Provides two APIs:
 """
 
 import sys
-import os
 import json
 from pathlib import Path
 from typing import Optional, Literal, Dict, Any, List
@@ -19,7 +18,7 @@ import secrets
 src_path = Path(__file__).parent / "src"
 sys.path.insert(0, str(src_path))
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import APIKeyHeader
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +29,7 @@ import uvicorn
 from src.core.simple_text_to_mql import SimpleTextToMQL
 from src.core.logger import get_logger, TextToMQLLogger
 from src.core.config import config
-from src.core.exceptions import TextToMQLError, ConfigurationError
+from src.core.exceptions import ConfigurationError
 
 
 # Setup logging

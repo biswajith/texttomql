@@ -1,8 +1,7 @@
 """Schema discovery module for analyzing MongoDB collections dynamically."""
 
-import json
-from typing import Dict, List, Any, Optional
-from datetime import datetime
+from typing import Dict, List, Any
+from datetime import datetime, timezone
 from bson import ObjectId
 from pymongo import MongoClient
 from pymongo.collection import Collection
@@ -107,7 +106,7 @@ class SchemaDiscoverer:
                     'fields': {},
                     'total_documents': 0,
                     'sample_size': 0,
-                    'discovered_at': datetime.utcnow().isoformat()
+                    'discovered_at': datetime.now(timezone.utc).isoformat()
                 }
             
             # Sample documents
@@ -126,7 +125,7 @@ class SchemaDiscoverer:
                 'fields': self._finalize_field_analysis(field_analysis, len(sample_docs)),
                 'total_documents': total_docs,
                 'sample_size': actual_sample_size,
-                'discovered_at': datetime.utcnow().isoformat()
+                'discovered_at': datetime.now(timezone.utc).isoformat()
             }
             
             logger.info(f"Schema discovered for {db_name}.{collection_name}: "

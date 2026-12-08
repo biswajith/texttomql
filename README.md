@@ -40,7 +40,7 @@ graph LR
 
 ### Prerequisites
 
-- Python 3.8+
+- Python 3.12+
 - MongoDB Atlas or local MongoDB instance
 - OpenAI API key
 - Redis server (optional, for caching)
@@ -55,7 +55,7 @@ cd texttomql
 
 2. **Install dependencies:**
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
 
 3. **Set environment variables:**
@@ -77,7 +77,7 @@ export REDIS_PORT="6379"                   # defaults to '6379'
 #### Command Line Interface
 ```bash
 # Simple query
-python main.py "Find all bank failures in Texas"
+uv run python main.py "Find all bank failures in Texas"
 
 # Count query
 python main.py "How many users are active?"

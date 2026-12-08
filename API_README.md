@@ -6,7 +6,7 @@ A FastAPI-based REST API for converting natural language queries to MongoDB quer
 
 ### 1. Install Dependencies
 ```bash
-pip install -r requirements.txt
+uv sync
 ```
 
 ### 2. Set Environment Variables
@@ -26,7 +26,7 @@ The server refuses to start if `API_KEY` is empty and `API_AUTH_DISABLED` is not
 
 ### 3. Start the API Server
 ```bash
-python api_server.py
+uv run python api_server.py
 ```
 
 The server will start on `http://localhost:8000` by default.
