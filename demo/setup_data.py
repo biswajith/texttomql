@@ -42,7 +42,7 @@ class DataSetup:
             print(f"❌ Configuration error: {e}")
             print("Please set your environment variables:")
             print("- MONGODB_URI: Your MongoDB connection string")
-            print("- OPENAI_API_KEY: Your OpenAI API key (for later testing)")
+            print("- ANTHROPIC_API_KEY: Your Anthropic API key (for later testing)")
             raise
     
     def setup_bank_failures_data(self):

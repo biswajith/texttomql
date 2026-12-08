@@ -12,7 +12,7 @@ uv sync
 ### 2. Set Environment Variables
 ```bash
 export MONGODB_URI="your_mongodb_connection_string"
-export OPENAI_API_KEY="your_openai_api_key"
+export ANTHROPIC_API_KEY="your_anthropic_api_key"
 export DATABASE_NAME="your_database_name"  # Optional, defaults to 'demo_database'
 ```
 
@@ -112,7 +112,7 @@ Check API server health and connections.
   "status": "healthy",
   "connections": {
     "mongodb": {"connected": true, "database": "nl_to_sql", "collections_count": 3},
-    "openai": {"connected": true, "model": "gpt-4-1106-preview"},
+    "llm": {"connected": true, "provider": "anthropic", "model": "claude-haiku-5-5", "probed": false},
     "redis_cache": {"connected": true, "keys_count": 5}
   },
   "timestamp": 1703123456.789
@@ -271,7 +271,7 @@ All endpoints return consistent error responses:
 ### Using Docker (Coming Soon)
 ```bash
 docker build -t text-to-mql-api .
-docker run -p 8000:8000 -e MONGODB_URI="..." -e OPENAI_API_KEY="..." text-to-mql-api
+docker run -p 8000:8000 -e MONGODB_URI="..." -e ANTHROPIC_API_KEY="..." text-to-mql-api
 ```
 
 ### Using Uvicorn Directly

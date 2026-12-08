@@ -49,7 +49,7 @@ class SimplifiedQueryTester:
             print(f"❌ Configuration error: {e}")
             print("Please set your environment variables:")
             print("- MONGODB_URI: Your MongoDB connection string")
-            print("- OPENAI_API_KEY: Your OpenAI API key")
+            print("- ANTHROPIC_API_KEY: Your Anthropic API key")
             raise
         
         # Initialize simplified processor
@@ -58,8 +58,7 @@ class SimplifiedQueryTester:
             
             self.processor = SimpleTextToMQL(
                 mongodb_uri=config.MONGODB_URI,
-                database_name=config.DATABASE_NAME,
-                openai_api_key=config.OPENAI_API_KEY
+                database_name=config.DATABASE_NAME
             )
             logger.info("Simplified text-to-MQL processor initialized successfully")
             print("✅ Simplified processor initialized successfully!")

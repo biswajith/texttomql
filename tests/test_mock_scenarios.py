@@ -12,6 +12,7 @@ import os
 import sys
 import unittest
 from unittest.mock import Mock, patch, MagicMock
+from langchain_core.messages import AIMessage
 from pymongo.database import Database
 from pymongo.collection import Collection
 
@@ -21,6 +22,22 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 from src.database.schema_discovery import SchemaDiscoverer
 from src.core.simple_text_to_mql import SimpleTextToMQL
 from src.core.query_engine import SimpleQueryEngine
+
+
+def fake_llm(*texts, thinking_first=False):
+    """Fake chat model whose invoke returns real AIMessage objects."""
+    msgs = []
+    for i, t in enumerate(texts):
+        if thinking_first and i == 0:
+            msgs.append(AIMessage(content=[
+                {"type": "thinking", "thinking": "", "signature": "x"},
+                {"type": "text", "text": t},
+            ]))
+        else:
+            msgs.append(AIMessage(content=t))
+    llm = Mock()
+    llm.invoke.side_effect = msgs
+    return llm
 
 
 class MockTestScenarios(unittest.TestCase):
@@ -51,8 +68,8 @@ class MockTestScenarios(unittest.TestCase):
         self.assertEqual(collections, ["users", "orders", "products"])
     
     @patch('src.core.query_engine.MongoClient')
-    @patch('src.core.query_engine.ChatOpenAI')
-    def test_simple_query_engine_initialization(self, mock_openai, mock_mongo_client):
+    @patch('src.core.query_engine.init_chat_model')
+    def test_simple_query_engine_initialization(self, mock_init, mock_mongo_client):
         """Test SimpleQueryEngine initialization with mocks."""
         # Mock MongoDB client and database
         mock_client_instance = Mock()
@@ -61,15 +78,13 @@ class MockTestScenarios(unittest.TestCase):
         mock_client_instance.__getitem__ = Mock(return_value=mock_db_instance)
         mock_client_instance.server_info.return_value = {"ok": 1}
         
-        # Mock OpenAI client
-        mock_llm_instance = Mock()
-        mock_openai.return_value = mock_llm_instance
+        mock_init.return_value = Mock()
         
         # Create query engine
         engine = SimpleQueryEngine(
             mongodb_uri="mongodb://localhost:27017/",
             database_name="test_db",
-            openai_api_key="test_key"
+            llm_api_key="test_key"
         )
         
         # Verify initialization
@@ -79,8 +94,9 @@ class MockTestScenarios(unittest.TestCase):
         # Verify MongoDB client was called correctly
         mock_mongo_client.assert_called_once_with("mongodb://localhost:27017/")
         
-        # Verify OpenAI was initialized
-        mock_openai.assert_called_once()
+        # Verify the chat model was built once, with the key passed through
+        mock_init.assert_called_once()
+        self.assertEqual(mock_init.call_args.kwargs["api_key"], "test_key")
     
     @patch('src.core.simple_text_to_mql.SimpleQueryEngine')
     def test_simple_text_to_mql_initialization(self, mock_query_engine):
@@ -93,7 +109,7 @@ class MockTestScenarios(unittest.TestCase):
         processor = SimpleTextToMQL(
             mongodb_uri="mongodb://localhost:27017/",
             database_name="test_db",
-            openai_api_key="test_key"
+            llm_api_key="test_key"
         )
         
         # Verify initialization
@@ -146,11 +162,11 @@ class SimplifiedIntegrationTests(unittest.TestCase):
         """Set up integration test environment."""
         self.test_mongodb_uri = "mongodb://localhost:27017/"
         self.test_db_name = "test_db"
-        self.test_openai_key = "test_key"
+        self.test_api_key = "test_key"
     
     @patch('src.core.query_engine.MongoClient')
-    @patch('src.core.query_engine.ChatOpenAI')
-    def test_query_processing_workflow(self, mock_openai, mock_mongo_client):
+    @patch('src.core.query_engine.init_chat_model')
+    def test_query_processing_workflow(self, mock_init, mock_mongo_client):
         """Test the simplified query processing workflow."""
         # Mock MongoDB setup
         mock_client = MagicMock()
@@ -164,24 +180,18 @@ class SimplifiedIntegrationTests(unittest.TestCase):
         mock_db.__getitem__.return_value = mock_collection
         mock_collection.count_documents.return_value = 10
         
-        # Mock OpenAI LLM
-        mock_llm = Mock()
-        mock_openai.return_value = mock_llm
-        
-        # Mock LLM responses
-        mock_response_1 = Mock()
-        mock_response_1.content = '{"collection": "users", "operation": "count", "filter": {}}'
-        
-        mock_response_2 = Mock()
-        mock_response_2.content = "There are 10 users in the database."
-        
-        mock_llm.invoke.side_effect = [mock_response_1, mock_response_2]
+        # Fake model (first reply starts with a thinking block)
+        mock_init.return_value = fake_llm(
+            '{"collection": "users", "operation": "count", "filter": {}}',
+            "There are 10 users in the database.",
+            thinking_first=True,
+        )
         
         # Create and test the simplified processor
         processor = SimpleTextToMQL(
             mongodb_uri=self.test_mongodb_uri,
             database_name=self.test_db_name,
-            openai_api_key=self.test_openai_key
+            llm_api_key=self.test_api_key
         )
         
         # Test query processing
@@ -209,7 +219,7 @@ class SimplifiedIntegrationTests(unittest.TestCase):
                 SimpleTextToMQL(
                     mongodb_uri="invalid://uri",
                     database_name="test_db",
-                    openai_api_key="test_key"
+                    llm_api_key="test_key"
                 )
             except Exception as e:
                 self.assertIn("Failed to connect to MongoDB", str(e))

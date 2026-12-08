@@ -1,8 +1,8 @@
-"""Text-to-MQL package - Convert natural language to MongoDB queries using LangChain and OpenAI."""
+"""Text-to-MQL package - Convert natural language to MongoDB queries using LangChain and Claude."""
 
 __version__ = "1.0.0"
 __author__ = "Text-to-MQL Team"
-__description__ = "Convert natural language to MongoDB queries using LangChain and OpenAI"
+__description__ = "Convert natural language to MongoDB queries using LangChain and Claude"
 
 # Simplified imports for text-to-MQL without agent complexity
 from .core import (

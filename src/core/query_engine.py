@@ -3,7 +3,8 @@
 import time
 from typing import Dict, List, Any, Optional
 from pymongo import MongoClient
-from langchain_openai import ChatOpenAI
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from .config import config
 from .logger import get_logger
@@ -37,9 +38,9 @@ class SimpleQueryEngine:
     ALL_QUERY_SAMPLE_SIZE = 50
     BANK_FIELDS = ["bank_name", "city", "state", "closing_date"]
     
-    def __init__(self, mongodb_uri: str, database_name: str, openai_api_key: str = None):
+    def __init__(self, mongodb_uri: str, database_name: str, llm_api_key: str = None):
         """
-        Initializes the SimpleQueryEngine with MongoDB connection details and an OpenAI API key.
+        Initializes the SimpleQueryEngine with MongoDB connection details and an LLM API key.
         
         This constructor sets up the connection to MongoDB, initializes the Language Model (LLM)
         for query generation, and instantiates a `SchemaDiscoverer` to work with collection schemas.
@@ -48,8 +49,8 @@ class SimpleQueryEngine:
         Args:
             mongodb_uri: The connection string for the MongoDB instance (e.g., "mongodb://localhost:27017/").
             database_name: The name of the specific database to interact with (e.g., "bank_data").
-            openai_api_key: An optional OpenAI API key. If not provided, the engine will attempt
-                            to retrieve it from the application's configuration.
+            llm_api_key: An optional LLM API key. If not provided, the engine uses the
+                            configured provider's own environment variable (e.g. ANTHROPIC_API_KEY).
         """
         self.mongodb_uri = mongodb_uri
         self.database_name = database_name
@@ -57,8 +58,8 @@ class SimpleQueryEngine:
         # Initialize MongoDB connection
         self._initialize_mongodb()
         
-        # Initialize LLM
-        self._initialize_llm(openai_api_key)
+        # Initialize LLM client
+        self._initialize_llm(llm_api_key)
         
         # Initialize schema discoverer with caching
         self.schema_discoverer = SchemaDiscoverer(self.client)
@@ -88,22 +89,42 @@ class SimpleQueryEngine:
             logger.error(f"Failed to connect to MongoDB: {e}")
             raise DatabaseConnectionError(f"Failed to connect to MongoDB: {e}")
     
-    def _initialize_llm(self, openai_api_key: str = None) -> None:
-        """Initialize LLM with proper error handling."""
+    def _initialize_llm(self, llm_api_key: str = None) -> None:
+        """Build the chat model once via LangChain (provider/model come from config)."""
         try:
-            api_key = openai_api_key or config.OPENAI_API_KEY
-            if not api_key:
-                raise ValueError("OpenAI API key is required")
-            
-            self.llm = ChatOpenAI(
-                api_key=api_key,
-                model=config.OPENAI_MODEL,
-                temperature=0
+            kwargs = {"api_key": llm_api_key} if llm_api_key else {}
+            self.llm = init_chat_model(
+                config.LLM_MODEL,
+                model_provider=config.LLM_PROVIDER,
+                max_tokens=config.LLM_MAX_TOKENS,
+                **kwargs,
             )
-            logger.info(f"LLM initialized with model: {config.OPENAI_MODEL}")
+            logger.info(f"LLM initialized: {config.LLM_PROVIDER}/{config.LLM_MODEL}")
         except Exception as e:
             logger.error(f"Failed to initialize LLM: {e}")
             raise QueryGenerationError(f"Failed to initialize LLM: {e}")
+    
+    def _complete(self, system: str, user: str) -> str:
+        """
+        Call the model once and return its text.
+        
+        Text is read with the message's `.text` property, which keeps only text blocks
+        (content can be a list that starts with a thinking block). The SDK retries on its own.
+        """
+        try:
+            response = self.llm.invoke([SystemMessage(system), HumanMessage(user)])
+        except Exception as e:
+            raise QueryGenerationError(f"LLM call failed: {e}")
+        
+        stop_reason = (response.response_metadata or {}).get("stop_reason")
+        if stop_reason == "refusal":
+            raise QueryGenerationError("The model declined this request")
+        
+        text = response.text.strip()
+        if not text:
+            detail = f" (stop reason: {stop_reason})" if stop_reason else ""
+            raise QueryGenerationError(f"The model returned no text{detail}")
+        return text
     
     @handle_exceptions
     def process_query(self, natural_language_query: str, include_natural_response: bool = True) -> Dict[str, Any]:
@@ -270,11 +291,11 @@ class SimpleQueryEngine:
             QueryValidationError: If the query is unsafe or malformed
         """
         try:
-            prompt = self._build_query_generation_prompt(natural_language, schemas)
+            system = self._build_query_generation_prompt(schemas)
             
             logger.debug("Calling LLM for query generation")
-            response = self.llm.invoke(prompt)
-            raw = parse_llm_json(str(response.content))
+            text = self._complete(system, natural_language)
+            raw = parse_llm_json(text)
         except QueryGenerationError:
             raise
         except Exception as e:
@@ -285,8 +306,8 @@ class SimpleQueryEngine:
         logger.info(f"Generated MQL query for collection {spec.collection}: {render_query(spec)}")
         return spec
     
-    def _build_query_generation_prompt(self, natural_language: str, schemas: Dict[str, Dict[str, Any]]) -> str:
-        """Build the prompt for MQL query generation."""
+    def _build_query_generation_prompt(self, schemas: Dict[str, Dict[str, Any]]) -> str:
+        """Build the system prompt (rules, response shapes, schemas) for MQL query generation."""
         
         schema_info = ""
         for collection_name, schema in schemas.items():
@@ -306,8 +327,7 @@ class SimpleQueryEngine:
         prompt = f"""Given these MongoDB collection schemas:
 {schema_info}
 
-Convert this natural language query to a MongoDB query:
-"{natural_language}"
+Convert the user's natural language query to a MongoDB query.
 
 IMPORTANT RULES:
 1. Choose the most appropriate collection based on the query intent
@@ -330,8 +350,6 @@ Example responses:
 {{"collection": "users", "operation": "find", "filter": {{"status": "active"}}, "projection": null, "sort": {{"age": -1}}, "limit": 10}}
 {{"collection": "bank_failures", "operation": "count", "filter": {{"state": "TX"}}}}
 {{"collection": "bank_failures", "operation": "aggregate", "pipeline": [{{"$match": {{"closing_date": {{"$gte": {{"$date": "2010-01-01T00:00:00Z"}}}}}}}}, {{"$group": {{"_id": "$state", "total": {{"$sum": 1}}}}}}, {{"$sort": {{"total": -1}}}}]}}
-
-Now convert: "{natural_language}"
 """
         return prompt
     
@@ -381,12 +399,8 @@ Now convert: "{natural_language}"
         try:
             results_summary = self._summarize_results(results, original_query)
             
-            prompt = f"""Original question: "{original_query}"
-MongoDB query executed: {mql_query}
-Query results: {results_summary}
-
-CRITICAL INSTRUCTIONS:
-- You MUST use the specific bank names, cities, and details provided in the results above
+            system = """CRITICAL INSTRUCTIONS:
+- You MUST use the specific bank names, cities, and details provided in the results
 - Do NOT make generic statements like "some notable banks include" without naming them
 - If specific banks are listed in the results, mention them by name
 - Include actual numbers, dates, and locations from the data
@@ -399,13 +413,13 @@ Provide a clear, user-friendly explanation that includes:
 2. Specific bank names and locations from the data (when available)
 3. Notable patterns or insights from the actual data
 4. Answer the user's original question with concrete information
-5. If comprehensive summary is provided, include those statistics in your response
-
-Response:"""
+5. If comprehensive summary is provided, include those statistics in your response"""
+            user = f"""Original question: "{original_query}"
+MongoDB query executed: {mql_query}
+Query results: {results_summary}"""
             
             logger.debug("Calling LLM for natural response generation")
-            response = self.llm.invoke(prompt)
-            return response.content.strip()
+            return self._complete(system, user)
             
         except Exception as e:
             logger.warning(f"Failed to generate natural response: {e}")

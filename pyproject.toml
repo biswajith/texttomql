@@ -4,13 +4,14 @@ version = "0.1.0"
 description = "Text-to-MongoDB-query tool with a CLI and a FastAPI server"
 requires-python = ">=3.12"
 dependencies = [
-    "langchain-openai>=1.8",
     "pymongo>=4.20",
     "python-dotenv>=1.2",
     "pydantic>=2.14",
     "redis>=8.2",
     "fastapi>=0.165",
     "uvicorn>=0.56",
+    "langchain>=1.5",
+    "langchain-anthropic>=1.9",
 ]
 
 [dependency-groups]

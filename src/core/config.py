@@ -16,7 +16,7 @@ class Config:
     
     This class loads various application settings from environment variables,
     providing default values where environment variables are not set. It includes
-    configurations for MongoDB connection, OpenAI API, Redis caching, and general
+    configurations for MongoDB connection, LLM provider, Redis caching, and general
     application behavior. It also provides a validation method to ensure critical
     settings are properly configured before application startup.
     """
@@ -25,9 +25,11 @@ class Config:
     MONGODB_URI: str = os.getenv("MONGODB_URI", "mongodb://localhost:27017/")
     DATABASE_NAME: str = os.getenv("DATABASE_NAME", "demo_database")
     
-    # OpenAI settings
-    OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4.1-nano")
+    # LLM settings (the provider integration reads its own API key env var,
+    # e.g. ANTHROPIC_API_KEY for the anthropic provider)
+    LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "anthropic")
+    LLM_MODEL: str = os.getenv("LLM_MODEL", "claude-haiku-5-5")
+    LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "16000"))
     
     # Application settings
     SCHEMA_CACHE_TTL: int = int(os.getenv("SCHEMA_CACHE_TTL", "3600"))  # 1 hour
@@ -56,8 +58,8 @@ class Config:
         """
         Validates the presence and correctness of critical configuration settings.
         
-        This class method checks if essential environment variables like `OPENAI_API_KEY`
-        and `MONGODB_URI` are set. It also verifies that numerical configuration values
+        This class method checks that the essential environment variable `MONGODB_URI` is set.
+        It also verifies that numerical configuration values
         such as `SCHEMA_CACHE_TTL`, `MAX_SAMPLE_SIZE`, `QUERY_TIMEOUT`, and `MAX_RESULTS`
         are positive integers. If any validation fails, a `ConfigurationError` is raised.
         
@@ -70,8 +72,6 @@ class Config:
         logger.info("Validating configuration...")
         
         try:
-            if not cls.OPENAI_API_KEY:
-                raise ConfigurationError("OPENAI_API_KEY is required")
             if not cls.MONGODB_URI:
                 raise ConfigurationError("MONGODB_URI is required")
             

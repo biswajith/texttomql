@@ -22,7 +22,7 @@ def make_processor():
     p = MagicMock()
     p.test_connection.return_value = {
         "mongodb": {"connected": True, "database": "db", "collections_count": 3},
-        "openai": {"connected": False, "error": "secret-error-text sk-abc"},
+        "llm": {"connected": False, "error": "secret-error-text sk-abc"},
         "redis_cache": {"connected": True, "enabled": True, "host": "redis"},
     }
     p.get_database_info.return_value = {"database": "db", "collections": []}
@@ -89,7 +89,7 @@ def test_health_open_and_has_no_error_text(make_client):
         body = r.json()
         assert body["status"] == "degraded"
         assert body["connections"]["mongodb"] == {"connected": True}
-        assert body["connections"]["openai"] == {"connected": False}
+        assert body["connections"]["llm"] == {"connected": False}
         assert "error" not in r.text and "secret" not in r.text
 
 

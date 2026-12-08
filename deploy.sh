@@ -14,7 +14,7 @@ if [ ! -f .env ]; then
     echo "Please create a .env file with your configuration:"
     echo ""
     echo "Example .env file:"
-    echo "OPENAI_API_KEY=your_openai_api_key_here"
+    echo "ANTHROPIC_API_KEY=your_anthropic_api_key_here"
     echo "MONGODB_URI=mongodb://admin:secure_password@localhost:27017/text_to_mql_db?authSource=admin"
     echo "DATABASE_NAME=text_to_mql_db"
     echo "REDIS_HOST=localhost"

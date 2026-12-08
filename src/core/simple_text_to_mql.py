@@ -17,24 +17,24 @@ class SimpleTextToMQL:
     """
     
     def __init__(self, mongodb_uri: str = None, database_name: str = None, 
-                 openai_api_key: str = None):
+                 llm_api_key: str = None):
         """
         Initialize the simple text-to-MQL processor.
         
         Args:
             mongodb_uri: MongoDB connection string (defaults to config)
             database_name: Database name (defaults to config)
-            openai_api_key: OpenAI API key (defaults to config)
+            llm_api_key: Optional LLM API key (defaults to the provider's own env var)
         """
         self.mongodb_uri = mongodb_uri or config.MONGODB_URI
         self.database_name = database_name or config.DATABASE_NAME
-        self.openai_api_key = openai_api_key or config.OPENAI_API_KEY
+        self.llm_api_key = llm_api_key
         
         # Initialize the query engine
         self.query_engine = SimpleQueryEngine(
             mongodb_uri=self.mongodb_uri,
             database_name=self.database_name,
-            openai_api_key=self.openai_api_key
+            llm_api_key=self.llm_api_key
         )
         
         logger.info(f"SimpleTextToMQL initialized for database: {self.database_name}")
@@ -165,7 +165,7 @@ class SimpleTextToMQL:
         """
         results = {
             "mongodb": {"connected": False},
-            "openai": {"connected": False},
+            "llm": {"connected": False},
             "redis_cache": {"connected": False}
         }
         
@@ -183,15 +183,19 @@ class SimpleTextToMQL:
                 "error": str(e)
             }
         
-        # Test OpenAI
+        # Test LLM: no model call (it would be billed and /health is polled often);
+        # the model object exists once the engine has been constructed.
         try:
-            response = self.query_engine.llm.invoke("Test connection")
-            results["openai"] = {
+            if self.query_engine.llm is None:
+                raise RuntimeError("LLM not initialized")
+            results["llm"] = {
                 "connected": True,
-                "model": config.OPENAI_MODEL
+                "provider": config.LLM_PROVIDER,
+                "model": config.LLM_MODEL,
+                "probed": False
             }
         except Exception as e:
-            results["openai"] = {
+            results["llm"] = {
                 "connected": False,
                 "error": str(e)
             }
@@ -232,16 +236,16 @@ class SimpleTextToMQL:
 
 # Convenience function for quick usage
 def create_simple_text_to_mql(mongodb_uri: str = None, database_name: str = None, 
-                             openai_api_key: str = None) -> SimpleTextToMQL:
+                             llm_api_key: str = None) -> SimpleTextToMQL:
     """
     Create a simple text-to-MQL processor with the given parameters.
     
     Args:
         mongodb_uri: MongoDB connection string (optional)
         database_name: Database name (optional)
-        openai_api_key: OpenAI API key (optional)
+        llm_api_key: LLM API key (optional)
         
     Returns:
         Configured SimpleTextToMQL instance
     """
-    return SimpleTextToMQL(mongodb_uri, database_name, openai_api_key) 
+    return SimpleTextToMQL(mongodb_uri, database_name, llm_api_key) 

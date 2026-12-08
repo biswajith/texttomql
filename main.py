@@ -41,7 +41,7 @@ def validate_environment():
         print(f"❌ Configuration error: {e}")
         print("\nPlease set your environment variables:")
         print("- MONGODB_URI: Your MongoDB connection string")
-        print("- OPENAI_API_KEY: Your OpenAI API key")
+        print("- ANTHROPIC_API_KEY: Your Anthropic API key (or the key for your LLM_PROVIDER)")
         print("- DATABASE_NAME: Database name (optional, defaults to 'demo_database')")
         return False
 
@@ -153,7 +153,7 @@ def run_query_mode(args):
         processor = SimpleTextToMQL(
             mongodb_uri=args.mongodb_uri,
             database_name=args.database,
-            openai_api_key=args.openai_key
+            llm_api_key=args.llm_api_key
         )
         
         # Process the query
@@ -182,7 +182,7 @@ def run_info_mode(args):
         processor = SimpleTextToMQL(
             mongodb_uri=args.mongodb_uri,
             database_name=args.database,
-            openai_api_key=args.openai_key
+            llm_api_key=args.llm_api_key
         )
         
         # Get database info
@@ -227,7 +227,7 @@ def run_test_mode(args):
         processor = SimpleTextToMQL(
             mongodb_uri=args.mongodb_uri,
             database_name=args.database,
-            openai_api_key=args.openai_key
+            llm_api_key=args.llm_api_key
         )
         
         # Test connections
@@ -248,12 +248,12 @@ def run_test_mode(args):
             else:
                 print(f"❌ MongoDB: {mongo_result['error']}")
             
-            # OpenAI test
-            openai_result = test_results["openai"]
-            if openai_result["connected"]:
-                print(f"✅ OpenAI: Connected (model: {openai_result['model']})")
+            # LLM test (configuration only; no model call is made)
+            llm_result = test_results["llm"]
+            if llm_result["connected"]:
+                print(f"✅ LLM: Configured ({llm_result['provider']}/{llm_result['model']}, not probed)")
             else:
-                print(f"❌ OpenAI: {openai_result['error']}")
+                print(f"❌ LLM: {llm_result['error']}")
             
             # Redis test
             redis_result = test_results["redis_cache"]
@@ -270,7 +270,7 @@ def run_test_mode(args):
         
         all_connected = (
             test_results["mongodb"]["connected"] and 
-            test_results["openai"]["connected"]
+            test_results["llm"]["connected"]
         )
         
         return all_connected
@@ -315,9 +315,9 @@ Examples:
         help='Database name (default: from env DATABASE_NAME)'
     )
     parser.add_argument(
-        '--openai-key',
+        '--llm-api-key',
         default=None,
-        help='OpenAI API key (default: from env OPENAI_API_KEY)'
+        help="LLM API key (default: the provider's own env var, e.g. ANTHROPIC_API_KEY)"
     )
     
     # Output format
@@ -337,7 +337,7 @@ Examples:
     parser.add_argument(
         '--test',
         action='store_true',
-        help='Test connections (MongoDB, OpenAI, Redis)'
+        help='Test connections (MongoDB, LLM config, Redis)'
     )
     
     # Logging options

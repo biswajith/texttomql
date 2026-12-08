@@ -42,7 +42,7 @@ graph LR
 
 - Python 3.12+
 - MongoDB Atlas or local MongoDB instance
-- OpenAI API key
+- Anthropic API key (`ANTHROPIC_API_KEY`)
 - Redis server (optional, for caching)
 
 ### Installation
@@ -62,7 +62,7 @@ uv sync
 ```bash
 # Required
 export MONGODB_URI="your_mongodb_connection_string"
-export OPENAI_API_KEY="your_openai_api_key"
+export ANTHROPIC_API_KEY="your_anthropic_api_key"
 
 # Optional
 export DATABASE_NAME="your_database_name"  # defaults to 'demo_database'
@@ -122,7 +122,7 @@ Arguments:
 Options:
   --mongodb-uri URI     MongoDB connection URI
   --database NAME       Database name to query
-  --openai-key KEY      OpenAI API key
+  --llm-api-key KEY    LLM API key
   --format FORMAT       Output format (human, json, compact)
   --info                Show database information
   --test                Test all connections
@@ -166,9 +166,10 @@ Create a `.env` file in the project root:
 MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/
 DATABASE_NAME=your_database
 
-# OpenAI Settings  
-OPENAI_API_KEY=sk-your-openai-api-key
-OPENAI_MODEL=gpt-4o-mini
+# LLM Settings
+LLM_PROVIDER=anthropic
+LLM_MODEL=claude-haiku-5-5
+ANTHROPIC_API_KEY=your-anthropic-api-key
 
 # Redis Cache (optional)
 REDIS_HOST=localhost
@@ -243,9 +244,15 @@ This simplified version replaces the previous complex agent-based architecture:
 
 ### Kept Components ✅
 - Schema discovery and Redis caching
-- Direct OpenAI LLM integration
+- LLM integration through LangChain's `init_chat_model` (default: Claude Haiku 5.5)
 - MongoDB query execution and validation
 - Natural language response generation
+
+## Changing the model
+
+- Change the model: set `LLM_MODEL` (default `claude-haiku-5-5`).
+- Change the provider: set `LLM_PROVIDER`, add that provider's LangChain package
+  (e.g. `uv add langchain-openai`) and set its API key env var. No code change needed.
 
 ## 📝 Example Output
 
@@ -299,7 +306,7 @@ python main.py "Show me 5 records" --format json
 ### Common Issues
 
 1. **Connection Errors**: Verify MongoDB URI and network access
-2. **OpenAI Errors**: Check API key and rate limits  
+2. **LLM Errors**: Check the provider API key and rate limits  
 3. **Redis Errors**: Ensure Redis server is running (or disable with `REDIS_ENABLED=false`)
 4. **Query Errors**: Check database name and collection existence
 
